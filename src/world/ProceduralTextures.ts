@@ -491,6 +491,34 @@ export function createSeatFabricTextureDirect(): THREE.CanvasTexture {
   return t;
 }
 
+export function createGlowSpriteTexture(innerRgba = 'rgba(255,245,210,0.9)', midRgba = 'rgba(255,210,120,0.28)'): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, innerRgba);
+  g.addColorStop(0.35, midRgba);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export function createFleetDecalTexture(fleetNo: string, isRed: boolean): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 80);
+  ctx.clearRect(0, 0, 256, 80);
+  ctx.fillStyle = isRed ? '#ffffff' : '#12151a';
+  ctx.font = 'bold 42px "Space Grotesk", sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('İETT', 14, 42);
+  ctx.fillStyle = isRed ? 'rgba(255,255,255,0.88)' : '#252a32';
+  ctx.font = '600 22px "IBM Plex Mono", monospace';
+  ctx.fillText(fleetNo, 128, 44);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export function createLedMatrixTexture(code: string, destination: string): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 96);
   ctx.fillStyle = '#090a0c';

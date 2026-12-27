@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BUS_STOPS, TRAFFIC_LIGHTS } from '../sim/RouteDefinitions';
 import type { DistrictType, TrafficLightState } from '../types';
 import type { ProceduralTextures } from './ProceduralTextures';
+import { createGlowSpriteTexture } from './ProceduralTextures';
 import type { RoadNetwork } from './RoadNetwork';
 import { sampleNaturalLandHeight } from './TerrainWater';
 
@@ -29,6 +30,7 @@ export class CityProps {
   readonly group = new THREE.Group();
   private readonly buildingMaterials: THREE.MeshStandardMaterial[] = [];
   private readonly lampGlowMat: THREE.MeshBasicMaterial;
+  private readonly lampPoolGroup = new THREE.Group();
   private readonly tlVisuals = new Map<string, TrafficLightVisual>();
 
   constructor(network: RoadNetwork, textures: ProceduralTextures) {
@@ -38,6 +40,7 @@ export class CityProps {
     this.buildBusStops(network, textures);
     this.buildStreetProps(network);
     this.buildTrafficLightGantries(network);
+    this.group.add(this.lampPoolGroup);
   }
 
   /** Instanced Istanbul curbside bollards & trash bins around stops. */
@@ -286,6 +289,24 @@ export class CityProps {
     lampMats.forEach((m, i) => lampMesh.setMatrixAt(i, m));
     lampMesh.instanceMatrix.needsUpdate = true;
     this.group.add(lampMesh);
+
+    // Lightweight soft amber glow halo sprites beneath streetlamp heads for night rain atmosphere
+    const haloTex = createGlowSpriteTexture('rgba(255,220,145,0.62)', 'rgba(255,175,75,0.18)');
+    const haloMat = new THREE.SpriteMaterial({
+      map: haloTex,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const pos = new THREE.Vector3();
+    for (let i = 0; i < lampMats.length; i += 2) {
+      pos.setFromMatrixPosition(lampMats[i]);
+      const sp = new THREE.Sprite(haloMat);
+      sp.position.set(pos.x, pos.y - 0.15, pos.z);
+      sp.scale.set(5.4, 5.4, 1);
+      this.lampPoolGroup.add(sp);
+    }
+    this.lampPoolGroup.visible = false;
   }
 
   private buildBusStops(network: RoadNetwork, textures: ProceduralTextures): void {
@@ -427,5 +448,6 @@ export class CityProps {
       mat.emissiveIntensity = 0.08 + nightFactor * 0.92;
     }
     this.lampGlowMat.color.setHex(nightFactor > 0.35 ? 0xffdfa0 : 0x9aa4ae);
+    this.lampPoolGroup.visible = nightFactor > 0.32;
   }
 }

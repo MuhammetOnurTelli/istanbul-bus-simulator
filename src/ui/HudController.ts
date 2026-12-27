@@ -23,6 +23,7 @@ export interface HudCallbacks {
   onQualityChange: (q: GraphicsQuality) => void;
   onVolumeChange: (v: number) => void;
   onMuteToggle: (m: boolean) => void;
+  onAnnouncementsToggle: (enabled: boolean) => void;
   onDebugToggle: () => void;
 }
 
@@ -40,6 +41,7 @@ export class HudController {
   private selectedLivery: BusLivery = 'red_iett';
   private selectedWeather: WeatherPreset = 'golden';
   private muted = false;
+  private announcementsEnabled = true;
   private drawerOpen = false;
   private lastToastSig = '';
   private lastSummaryShown = false;
@@ -301,6 +303,7 @@ export class HudController {
           <label>Audio Volume</label>
           <input class="drawer-range" id="rng-vol" type="range" min="0" max="1" step="0.05" value="0.65" />
           <button class="tool-btn" id="btn-mute">Mute Audio: OFF</button>
+          <button class="tool-btn" id="btn-announce">Stop Announcements: ON</button>
         </div>
         <div class="drawer-group">
           <button class="secondary-btn" id="btn-restart">Restart Current Shift</button>
@@ -493,6 +496,11 @@ export class HudController {
       (e.target as HTMLButtonElement).textContent = `Mute Audio: ${this.muted ? 'ON' : 'OFF'}`;
       this.callbacks.onMuteToggle(this.muted);
     });
+    this.root.querySelector('#btn-announce')!.addEventListener('click', (e) => {
+      this.announcementsEnabled = !this.announcementsEnabled;
+      (e.target as HTMLButtonElement).textContent = `Stop Announcements: ${this.announcementsEnabled ? 'ON' : 'OFF'}`;
+      this.callbacks.onAnnouncementsToggle(this.announcementsEnabled);
+    });
   }
 
   syncCameraSelect(mode: CameraMode): void {
@@ -565,6 +573,7 @@ export class HudController {
       this.stopBanner.classList.add('visible');
       this.stopBannerText.textContent = t.stopBanner;
       this.fareLine.textContent = t.boarding?.lastFare ? `İSTANBULKART: ${t.boarding.lastFare}` : '';
+      this.fareLine.className = 'fare-line' + (t.boarding && !t.boarding.lastFareOk ? ' warn' : '');
     } else {
       this.stopBanner.classList.remove('visible');
     }

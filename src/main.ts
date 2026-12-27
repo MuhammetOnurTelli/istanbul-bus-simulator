@@ -5,8 +5,9 @@ import { PedestrianManager } from './ai/PedestrianManager';
 import { TrafficManager } from './ai/TrafficManager';
 import { AudioEngine } from './audio/AudioEngine';
 import { AtmosphereManager } from './env/AtmosphereManager';
+import { WindshieldRain } from './env/WindshieldRain';
 import { BusPhysics } from './sim/BusPhysics';
-import { ROUTES } from './sim/RouteDefinitions';
+import { getRouteDirection, ROUTES } from './sim/RouteDefinitions';
 import { TransitRules } from './sim/TransitRules';
 import type { BusLivery, BusVariant, GraphicsQuality, HudTelemetry, InputState, RouteId, WeatherPreset } from './types';
 import { DebugOverlay } from './ui/DebugOverlay';
@@ -33,6 +34,7 @@ class IstanbulBusApp {
   private readonly landmarks: Landmarks;
   private readonly cityProps: CityProps;
   private readonly atmosphere: AtmosphereManager;
+  private readonly windshieldRain: WindshieldRain;
   private readonly physics: BusPhysics;
   private readonly busModel: BusModel;
   private readonly cameraCtrl: CameraController;
@@ -81,6 +83,7 @@ class IstanbulBusApp {
     this.scene.add(this.terrainWater.group, this.roadGeometry.group, this.landmarks.group, this.cityProps.group);
 
     this.atmosphere = new AtmosphereManager(this.scene, this.renderer);
+    this.windshieldRain = new WindshieldRain(document.body);
     this.audio = new AudioEngine();
 
     this.physics = new BusPhysics(this.network, 'solo');
@@ -90,7 +93,13 @@ class IstanbulBusApp {
     this.busModel = new BusModel('solo', '50H', ROUTES['50H'].destination, 'red_iett');
     this.scene.add(this.busModel.root);
 
-    this.cameraCtrl = new CameraController(this.camera, this.busModel, canvas, (x, z) => this.terrainWater.getHeightAt(x, z));
+    this.cameraCtrl = new CameraController(
+      this.camera,
+      this.busModel,
+      canvas,
+      (x, z) => this.terrainWater.getHeightAt(x, z),
+      this.network,
+    );
 
     this.friction = new IstanbulFriction(this.network);
     this.traffic = new TrafficManager(this.network, this.friction);
@@ -99,8 +108,9 @@ class IstanbulBusApp {
 
     this.rules = new TransitRules(this.network, {
       onFareBeep: () => this.audio.playIstanbulkartBeep(),
+      onInsufficientBalance: () => this.audio.playInsufficientBalanceTone(),
       onStopRequestBell: () => this.audio.playStopRequestBell(),
-      onAnnouncement: () => this.audio.playAnnouncementChime(),
+      onAnnouncement: (text, arriving) => this.audio.announceStop(text, arriving),
     });
 
     this.applyWeather('golden');
@@ -131,6 +141,7 @@ class IstanbulBusApp {
       onQualityChange: (q) => this.setQuality(q),
       onVolumeChange: (v) => this.audio.setVolume(v),
       onMuteToggle: (m) => this.audio.setMuted(m),
+      onAnnouncementsToggle: (en) => this.audio.setAnnouncementsEnabled(en),
       onDebugToggle: () => this.debugOverlay.toggle(),
     });
     this.debugOverlay = new DebugOverlay(hudRoot);
@@ -163,7 +174,7 @@ class IstanbulBusApp {
 
   private placeBusAtRoute(routeId: RouteId): void {
     const r = ROUTES[routeId];
-    this.physics.placeOnRoad(r.segments[0], r.startS, 1);
+    this.physics.placeOnRoad(r.segments[0], r.startS, getRouteDirection(r, 0));
     this.busModel.setRouteDisplay(r.code, r.destination);
   }
 
@@ -216,6 +227,7 @@ class IstanbulBusApp {
       switch (e.code) {
         case 'KeyF':
           s.doorsOpen = !s.doorsOpen;
+          if (!s.doorsOpen) this.audio.playDoorClosingWarning();
           this.audio.playDoorSound(s.doorsOpen);
           if (s.doorsOpen && Math.abs(s.speed) < 0.8) this.audio.playKneelHiss();
           break;
@@ -341,9 +353,16 @@ class IstanbulBusApp {
     this.terrainWater.update(this.elapsed);
     this.landmarks.update(this.elapsed, nightFactor);
     this.atmosphere.update(frameDt, this.physics.state.position);
-    this.busModel.setCockpitStatus(stopInfo.nextStopName, this.rules.stopRequested, this.rules.passengers);
+    this.busModel.setCockpitStatus(stopInfo.nextStopName, this.rules.stopRequested, this.rules.passengers, this.rules.getScheduleDeltaSec());
     this.busModel.updateFromState(this.physics.state, this.elapsed, nightFactor);
     this.cameraCtrl.update(frameDt, this.physics.state, this.elapsed, !this.shiftStarted);
+    this.windshieldRain.update(
+      frameDt,
+      this.shiftStarted && this.cameraCtrl.mode === 'cockpit' && this.atmosphere.preset === 'night_rain',
+      this.physics.state.wiperPhase,
+      this.physics.state.wipersOn,
+      this.physics.state.speedKmh,
+    );
     this.audio.update(frameDt, this.elapsed, this.physics.state, this.atmosphere.preset, this.shiftStarted);
 
     if (this.elapsed - this.lastLightUiUpdate > 0.2) {

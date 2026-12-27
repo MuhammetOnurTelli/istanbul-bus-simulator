@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { BusLivery, BusState, BusVariant } from '../types';
 import {
+  createFleetDecalTexture,
+  createGlowSpriteTexture,
   createLedMatrixTexture,
   createLicensePlateTexture,
   createRearRouteTexture,
@@ -71,6 +73,12 @@ export class BusModel {
   private readonly ledRearMat: THREE.MeshBasicMaterial;
   private readonly plateTex: THREE.CanvasTexture;
   private readonly seatFabricTex: THREE.CanvasTexture;
+  private readonly glowWarmTex: THREE.CanvasTexture;
+  private readonly glowRedTex: THREE.CanvasTexture;
+  private readonly volumetricMat: THREE.MeshBasicMaterial;
+  private readonly lightHalos: THREE.Sprite[] = [];
+  private readonly volumetricCones: THREE.Mesh[] = [];
+  private fleetDecalTex: THREE.CanvasTexture;
 
   private readonly dashCanvas: HTMLCanvasElement;
   private readonly dashCtx: CanvasRenderingContext2D;
@@ -80,6 +88,7 @@ export class BusModel {
   private currentVariant: BusVariant = 'solo';
   private currentLivery: BusLivery = 'red_iett';
   private passengerCount = 16;
+  private scheduleDeltaSec = 0;
   private nextStopLabel = '';
   private stopRequested = false;
 
@@ -94,6 +103,17 @@ export class BusModel {
     this.ledRearMat = new THREE.MeshBasicMaterial({ map: createRearRouteTexture(routeCode) });
     this.plateTex = createLicensePlateTexture('34 HO 5050', 'C-1504');
     this.seatFabricTex = createSeatFabricTextureDirect();
+    this.glowWarmTex = createGlowSpriteTexture('rgba(255,248,220,0.95)', 'rgba(255,230,150,0.26)');
+    this.glowRedTex = createGlowSpriteTexture('rgba(255,90,90,0.9)', 'rgba(255,30,40,0.24)');
+    this.volumetricMat = new THREE.MeshBasicMaterial({
+      color: 0xfff2cf,
+      transparent: true,
+      opacity: 0.085,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.fleetDecalTex = createFleetDecalTexture('C-1504', livery === 'red_iett');
 
     this.dashCanvas = document.createElement('canvas');
     this.dashCanvas.width = 512;
@@ -138,10 +158,11 @@ export class BusModel {
     this.ledRearMat.needsUpdate = true;
   }
 
-  setCockpitStatus(nextStopName: string, stopRequested: boolean, passengerCount?: number): void {
+  setCockpitStatus(nextStopName: string, stopRequested: boolean, passengerCount?: number, scheduleDeltaSec?: number): void {
     this.nextStopLabel = nextStopName;
     this.stopRequested = stopRequested;
     if (passengerCount !== undefined) this.passengerCount = passengerCount;
+    if (scheduleDeltaSec !== undefined) this.scheduleDeltaSec = scheduleDeltaSec;
   }
 
   setVariant(variant: BusVariant): void {
@@ -193,6 +214,10 @@ export class BusModel {
     this.cabinPassengers.length = 0;
     this.headlightMats.length = 0;
     this.interiorLedMats.length = 0;
+    this.lightHalos.length = 0;
+    this.volumetricCones.length = 0;
+    this.fleetDecalTex.dispose();
+    this.fleetDecalTex = createFleetDecalTexture(isRed ? 'C-1504' : 'O-3218', isRed);
 
     // Livery palette: New Modern Red İETT vs Classic Yellow İETT
     const bodyHex = isRed ? 0xb91c28 : 0xf4be17;
@@ -305,7 +330,28 @@ export class BusModel {
     ledSide.rotation.y = -Math.PI * 0.5;
     this.chassis.add(ledFront, ledSide);
 
-    // Projector Headlights, LED DRL strips & Blinkers
+    // Projector Headlights, LED DRL strips, Blinkers, Volumetric Light Cones & Bloom Halos
+    const decalMat = new THREE.MeshBasicMaterial({ map: this.fleetDecalTex, transparent: true });
+    const decalFront = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.34), decalMat);
+    decalFront.position.set(0, 1.15, frontZ + 0.02);
+    const decalLeft = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.38), decalMat);
+    decalLeft.position.set(width * 0.5 + 0.015, 1.12, 2.3);
+    decalLeft.rotation.y = Math.PI * 0.5;
+    const decalRight = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.38), decalMat);
+    decalRight.position.set(-width * 0.5 - 0.015, 1.12, 2.1);
+    decalRight.rotation.y = -Math.PI * 0.5;
+    this.chassis.add(decalFront, decalLeft, decalRight);
+
+    const coneGeo = new THREE.ConeGeometry(2.4, 15.5, 14, 1, true);
+    coneGeo.rotateX(Math.PI * 0.5);
+    const warmHaloMat = new THREE.SpriteMaterial({
+      map: this.glowWarmTex,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0.72,
+    });
+
     for (const sx of [-1, 1] as const) {
       const hlMat = new THREE.MeshBasicMaterial({ color: 0xe6e6e0 });
       this.headlightMats.push(hlMat);
@@ -318,7 +364,18 @@ export class BusModel {
         sx === 1 ? this.leftBlinkerMat : this.rightBlinkerMat,
       );
       blink.position.set(sx * 1.12, 1.04, frontZ + 0.01);
-      this.chassis.add(hl, drl, blink);
+
+      const halo = new THREE.Sprite(warmHaloMat);
+      halo.position.set(sx * 0.9, 0.84, frontZ + 0.14);
+      halo.scale.set(1.5, 1.1, 1);
+      this.lightHalos.push(halo);
+
+      const cone = new THREE.Mesh(coneGeo, this.volumetricMat);
+      cone.position.set(sx * 0.9, 0.78, frontZ + 7.8);
+      cone.visible = false;
+      this.volumetricCones.push(cone);
+
+      this.chassis.add(hl, drl, blink, halo, cone);
     }
 
     // Hinged Pneumatic Bi-Fold Inward-Swinging Doors on RIGHT (-X) kerb side
@@ -653,6 +710,9 @@ export class BusModel {
     const hlIntensity = state.headlights ? (nightFactor > 0.35 ? 124 : 36) : 0;
     this.spotLeft.intensity = hlIntensity;
     this.spotRight.intensity = hlIntensity;
+    const showGlows = state.headlights && nightFactor > 0.22;
+    for (const cone of this.volumetricCones) cone.visible = showGlows;
+    for (const halo of this.lightHalos) halo.visible = showGlows;
     for (const m of this.headlightMats) m.color.setHex(state.headlights ? 0xfff5d6 : 0xbfc5cc);
     this.cabinLight.intensity = 1.45 + nightFactor * 2.2 + (state.doorsOpen ? 0.75 : 0);
     for (const m of this.interiorLedMats) m.color.setHex(nightFactor > 0.25 ? 0xfff6e5 : 0xe2e8f0);
@@ -751,6 +811,15 @@ export class BusModel {
     drawLamp(252, 'HH', hillHold, '#38bdf8');
     drawLamp(288, 'KNL', kneeling, '#fbbf24');
     drawLamp(324, '▶', (signal === 'right' || signal === 'hazard') && blinkOn, '#4ade80');
+
+    // Timetable delta badge directly on cockpit cluster
+    const ds = Math.round(this.scheduleDeltaSec);
+    const absDs = Math.abs(ds);
+    const dSign = ds > 0 ? '+' : ds < 0 ? '-' : '';
+    const dStr = `${dSign}${Math.floor(absDs / 60)}:${String(absDs % 60).padStart(2, '0')}`;
+    ctx.fillStyle = ds > 35 ? '#f87171' : ds > 12 ? '#fbbf24' : '#4ade80';
+    ctx.font = 'bold 13px "IBM Plex Mono", monospace';
+    ctx.fillText(`TIM ${dStr}`, 256, 168);
 
     ctx.fillStyle = this.stopRequested ? '#b91c28' : '#141c26';
     ctx.fillRect(16, 184, 480, 28);

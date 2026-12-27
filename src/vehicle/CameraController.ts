@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BusState, CameraMode } from '../types';
-import { yawForward, yawRight } from '../world/RoadNetwork';
+import { type RoadNetwork, yawForward, yawRight } from '../world/RoadNetwork';
 import type { BusModel } from './BusModel';
 
 /**
@@ -33,6 +33,7 @@ export class CameraController {
     private readonly busModel: BusModel,
     domElement: HTMLElement,
     private readonly getGroundHeight?: (x: number, z: number) => number,
+    private readonly network?: RoadNetwork,
   ) {
     this.leftRT = new THREE.WebGLRenderTarget(192, 256, { depthBuffer: true });
     this.rightRT = new THREE.WebGLRenderTarget(192, 256, { depthBuffer: true });
@@ -139,6 +140,15 @@ export class CameraController {
         ),
       );
       desiredLook = state.position.clone().add(new THREE.Vector3(0, 1.8, 0));
+    }
+
+    // Clamp Orbit camera within road+sidewalk clearance so it doesn't clip inside kerbside buildings
+    if (this.mode === 'orbit' && this.network && desiredPos.y < state.position.y + 18) {
+      const clr = this.network.getClearanceFromRoads(desiredPos.x, desiredPos.z, 45);
+      if (clr.distToEdge > 3.2) {
+        const pull = Math.max(0.45, 1 - (clr.distToEdge - 3.2) / 14);
+        desiredPos.lerp(desiredLook, 1 - pull);
+      }
     }
 
     // Clamp camera above terrain so it never clips underground on hills

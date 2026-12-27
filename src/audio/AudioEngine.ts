@@ -25,6 +25,7 @@ export class AudioEngine {
   private initialized = false;
   private volume = 0.65;
   private muted = false;
+  private announcementsEnabled = true;
   private lastBlinkStep = -1;
   private lastWiperHalf = -1;
   private ferryHornTimer = 20;
@@ -122,6 +123,7 @@ export class AudioEngine {
 
   suspend(): void {
     if (this.ctx && this.ctx.state === 'running') void this.ctx.suspend();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
   }
 
   resume(): void {
@@ -129,6 +131,7 @@ export class AudioEngine {
   }
 
   resetTransient(): void {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.hornGain?.gain.setTargetAtTime(0, now, 0.02);
@@ -144,6 +147,12 @@ export class AudioEngine {
   setMuted(m: boolean): void {
     this.muted = m;
     if (this.masterGain) this.masterGain.gain.value = m ? 0 : this.volume;
+    if (m && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  }
+
+  setAnnouncementsEnabled(enabled: boolean): void {
+    this.announcementsEnabled = enabled;
+    if (!enabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
   }
 
   update(dt: number, elapsed: number, bus: BusState, weather: WeatherPreset, active: boolean): void {
@@ -202,6 +211,64 @@ export class AudioEngine {
 
   playKneelHiss(): void {
     this.playNoiseBurst(0.55, 1600, 0.065);
+  }
+
+  playDoorClosingWarning(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.17;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 940;
+      g.gain.setValueAtTime(0.055, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    }
+  }
+
+  playInsufficientBalanceTone(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    for (const [offset, freq] of [[0, 420], [0.18, 310]] as const) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = freq;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 1100;
+      g.gain.setValueAtTime(0.055, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.14);
+      osc.connect(f);
+      f.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.15);
+    }
+  }
+
+  announceStop(text: string, arriving: boolean): void {
+    if (!this.announcementsEnabled || this.muted) return;
+    this.playAnnouncementChime();
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'tr-TR';
+      utter.rate = arriving ? 0.96 : 1.0;
+      utter.volume = Math.min(1, this.volume);
+      const voices = window.speechSynthesis.getVoices();
+      const trVoice = voices.find((v) => v.lang.toLowerCase().startsWith('tr'));
+      if (trVoice) utter.voice = trVoice;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // Gracefully fall back to synthesized chime only
+    }
   }
 
   playAnnouncementChime(): void {

@@ -37,8 +37,9 @@ Focused on physical realism, authentic Istanbul transit corridors, and clean mod
 - **Transit Rules:** computed route timetable delta, `DURACAK` stop-request bell, off-route indicator, stop alignment scoring, step-by-step passenger alighting/boarding with **İstanbulkart** fare validation (`20.00 TL TAM` / `9.76 TL ÖĞRENCİ`), harsh-braking & sharp-cornering comfort penalties, red-light/speeding discipline, and end-of-shift summary modal.
 
 ### Procedural Web Audio API & Dynamic Atmosphere
-- **Audio:** diesel engine idle/revving, turbo spool, air-brake hiss, pneumatic door hiss & chime, `DURACAK` bell, İstanbulkart beep, turn-signal click, dual-tone air horn, collision thud, wiper swoosh, rain/wet-tire ambience, and distant Bosphorus ferry horn — routed through a master `DynamicsCompressorNode`.
-- **Weather & Time-of-Day Presets:** **Morning Rush**, **Golden Hour**, **Night Rain** (wet specular asphalt, twin `SpotLight` headlight cones, falling 3D rain streaks, auto wipers), and **Overcast Bosphorus Fog**.
+- **Audio:** diesel engine idle/revving, turbo spool, air-brake hiss, pneumatic door hiss & **3-beep closing warning**, kneeling suspension hiss, `DURACAK` bell, **İstanbulkart valid beep & insufficient-balance/retry alert tone**, turn-signal click, dual-tone air horn, collision thud, wiper swoosh, rain/wet-tire ambience, and distant Bosphorus ferry horn — routed through a master `DynamicsCompressorNode`.
+- **Turkish Stop Announcements:** geofenced next-stop (`Sıradaki durak`) and arriving-stop (`Yaklaşılan durak` / `Son durak`) cues using transit chimes + Web Speech API (`tr-TR`, with a dedicated **Stop Announcements: ON/OFF** toggle in `MENU`).
+- **Weather & Time-of-Day Presets:** **Morning Rush**, **Golden Hour**, **Night Rain** (wet puddle asphalt reflections, **volumetric additive headlight cones**, soft amber **streetlamp glow pools**, falling 3D rain streaks, **interactive cockpit windshield rain droplets with edge condensation & synchronized twin wiper clearing arcs**), and **Overcast Bosphorus Fog**.
 
 ### Tactical HUD & Telemetry
 - Dispatch/start overlay over the live 3D scene, route & timetable pill, `DURACAK` / `OFF ROUTE` / live upcoming-signal chips, real-time `Canvas` minimap, cockpit-compact vehicle cluster, slide-out settings drawer (with **Restart Current Shift**), and toggleable `F3` telemetry overlay (FPS, frame/peak ms, physics step ms, draw calls, triangles, geometries/textures, active/stuck AI, pedestrians, slope & hitch angle).
@@ -97,7 +98,7 @@ src/
 │   ├── Landmarks.ts          # Mosques, Galata Tower, Taksim, gantries & ferries
 │   └── CityProps.ts          # Grounded instanced buildings, trees, lamps, stops & signals
 ├── sim/
-│   ├── RouteDefinitions.ts   # 28T, 40T, 30M routes, stops & schedule calculator
+│   ├── RouteDefinitions.ts   # 50H, 50H-R, 28T, 40T, 30M routes & schedules
 │   ├── BusPhysics.ts         # Solo & 18m articulated dynamics, gearbox & SAT collisions
 │   └── TransitRules.ts       # Timetable, DURACAK, boarding, fares & scoring
 ├── vehicle/
@@ -110,7 +111,8 @@ src/
 ├── audio/
 │   └── AudioEngine.ts        # Web Audio procedural synthesizer + compressor
 ├── env/
-│   └── AtmosphereManager.ts  # Dynamic lighting, fog, wet roads & rain particles
+│   ├── AtmosphereManager.ts  # Dynamic lighting, fog, wet roads & rain particles
+│   └── WindshieldRain.ts     # Cockpit droplets, edge condensation & wiper clearing
 └── ui/
     ├── HudController.ts      # Dispatch, minimap, boarding banner, drawer & summary
     └── DebugOverlay.ts       # F3 WebGL2 & simulation telemetry panel

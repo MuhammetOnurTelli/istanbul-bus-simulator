@@ -335,8 +335,11 @@ export class RoadGeometry {
         const drop = def.bridgeType ? -2.8 : -5.5;
         skirtGeos.push(buildVerticalRibbon(seg, -hw - sw, drop, 0.22));
         skirtGeos.push(buildVerticalRibbon(seg, hw + sw, drop, 0.22));
-        const soffit = buildRibbon(seg, -hw - sw, hw + sw, drop, 10, 10);
-        skirtGeos.push(soffit);
+        skirtGeos.push(buildRibbon(seg, -hw - sw, hw + sw, drop, 10, 10));
+      } else {
+        // Solid retaining-wall outer sidewalk skirts prevent cantilevered gaps on curved/sloped avenues
+        skirtGeos.push(buildVerticalRibbon(seg, -hw - sw, -4.8, 0.22));
+        skirtGeos.push(buildVerticalRibbon(seg, hw + sw, -4.8, 0.22));
       }
 
       for (const side of [-1, 1] as const) {

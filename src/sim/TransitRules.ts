@@ -14,8 +14,9 @@ import type { RoadNetwork } from '../world/RoadNetwork';
 
 export interface TransitCallbacks {
   onFareBeep?: () => void;
+  onInsufficientBalance?: () => void;
   onStopRequestBell?: () => void;
-  onAnnouncement?: () => void;
+  onAnnouncement?: (spokenText: string, arriving: boolean) => void;
 }
 
 const FARE_FULL = 20.0;
@@ -63,6 +64,7 @@ export class TransitRules {
   private stopLeftSignalUsed = false;
   private requestedForStopIdx = -1;
   private announcedForStopIdx = -1;
+  private arrivingForStopIdx = -1;
   private announcementTimer = 0;
 
   constructor(private readonly network: RoadNetwork, private readonly callbacks: TransitCallbacks = {}) {
@@ -95,6 +97,7 @@ export class TransitRules {
     this.stopRequested = false;
     this.requestedForStopIdx = -1;
     this.announcedForStopIdx = -1;
+    this.arrivingForStopIdx = -1;
     this.announcementText = null;
     this.announcementTimer = 0;
     this.layoverRemainingSec = this.route.layoverSec ?? 0;
@@ -252,12 +255,20 @@ export class TransitRules {
         nextStopDistM = Math.hypot(bus.position.x - stopFrame.position.x, bus.position.z - stopFrame.position.z);
       }
 
-      // Next-stop announcement ("Sıradaki Durak: ...")
-      if (nextStopDistM > 15 && nextStopDistM < 125 && this.announcedForStopIdx !== this.stopIndex) {
+      // Geofenced next-stop & arriving-stop Turkish announcements
+      if (nextStopDistM > 50 && nextStopDistM < 130 && this.announcedForStopIdx !== this.stopIndex) {
         this.announcedForStopIdx = this.stopIndex;
-        this.announcementText = `Sıradaki Durak: ${stop.name}`;
+        const msg = `Sıradaki Durak: ${stop.name}`;
+        this.announcementText = msg;
         this.announcementTimer = 4.6;
-        this.callbacks.onAnnouncement?.();
+        this.callbacks.onAnnouncement?.(`Sıradaki durak, ${stop.name}`, false);
+      } else if (nextStopDistM > 8 && nextStopDistM < 42 && this.arrivingForStopIdx !== this.stopIndex) {
+        this.arrivingForStopIdx = this.stopIndex;
+        const isLast = this.stopIndex === this.route.stops.length - 1;
+        const msg = isLast ? `Son Durak: ${stop.name}` : `Yaklaşılan Durak: ${stop.name}`;
+        this.announcementText = msg;
+        this.announcementTimer = 4.2;
+        this.callbacks.onAnnouncement?.(isLast ? `Son durak, ${stop.name}` : stop.name, true);
       }
 
       if (nextStopDistM > 12 && nextStopDistM < 82 && this.requestedForStopIdx !== this.stopIndex && this.passengers > 0) {
@@ -312,15 +323,22 @@ export class TransitRules {
               this.alightRemaining--;
               this.passengers = Math.max(0, this.passengers - 1);
             } else if (this.boardRemaining > 0) {
-              this.boardRemaining--;
-              this.passengers++;
-              this.passengersCarried++;
-              const isStudent = Math.random() < 0.28;
-              const fare = isStudent ? FARE_STUDENT : FARE_FULL;
-              this.revenue += fare;
-              this.lastFare = isStudent ? `${fare.toFixed(2)} TL • ÖĞRENCİ` : `${fare.toFixed(2)} TL • TAM`;
-              this.lastFareOk = true;
-              this.callbacks.onFareBeep?.();
+              // Authentic occasional insufficient-balance card tap before retry succeeds
+              if (this.lastFareOk && Math.random() < 0.11) {
+                this.lastFare = 'YETERSİZ BAKİYE — TEKRAR OKUTULUYOR';
+                this.lastFareOk = false;
+                this.callbacks.onInsufficientBalance?.();
+              } else {
+                this.boardRemaining--;
+                this.passengers++;
+                this.passengersCarried++;
+                const isStudent = Math.random() < 0.28;
+                const fare = isStudent ? FARE_STUDENT : FARE_FULL;
+                this.revenue += fare;
+                this.lastFare = isStudent ? `${fare.toFixed(2)} TL • ÖĞRENCİ` : `${fare.toFixed(2)} TL • TAM`;
+                this.lastFareOk = true;
+                this.callbacks.onFareBeep?.();
+              }
             }
           }
 
