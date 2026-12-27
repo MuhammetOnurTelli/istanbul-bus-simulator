@@ -166,8 +166,8 @@ export class RoadGeometry {
     this.asphaltMaterial = new THREE.MeshStandardMaterial({
       map: textures.asphalt.map,
       roughnessMap: textures.asphalt.roughnessMap,
-      bumpMap: textures.asphalt.bumpMap,
-      bumpScale: 0.045,
+      normalMap: textures.asphalt.normalMap,
+      normalScale: new THREE.Vector2(0.6, 0.6),
       roughness: 0.88,
       metalness: 0.06,
       polygonOffset: true,

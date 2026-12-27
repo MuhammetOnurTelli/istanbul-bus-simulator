@@ -20,12 +20,38 @@ function seededRandom(seed: number): () => number {
 export interface AsphaltTextureSet {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
 }
 
 export interface FacadeTextureSet {
   map: THREE.CanvasTexture;
   emissiveMap: THREE.CanvasTexture;
+}
+
+/** Converts a grayscale height canvas into a tileable tangent-space normal map. */
+function heightToNormal(src: HTMLCanvasElement, strength: number): HTMLCanvasElement {
+  const { width: w, height: h } = src;
+  const input = src.getContext('2d')!.getImageData(0, 0, w, h).data;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d')!;
+  const img = ctx.createImageData(w, h);
+  const at = (x: number, y: number) => input[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const nx = (at(x - 1, y) - at(x + 1, y)) * strength;
+      const ny = (at(x, y + 1) - at(x, y - 1)) * strength;
+      const len = Math.hypot(nx, ny, 1);
+      const i = (y * w + x) * 4;
+      img.data[i] = (nx / len * 0.5 + 0.5) * 255;
+      img.data[i + 1] = (ny / len * 0.5 + 0.5) * 255;
+      img.data[i + 2] = (1 / len * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
 }
 
 export class ProceduralTextures {
@@ -190,7 +216,7 @@ export class ProceduralTextures {
     return {
       map: makeTex(cMap, true),
       roughnessMap: makeTex(cRough, false),
-      bumpMap: makeTex(cBump, false),
+      normalMap: makeTex(heightToNormal(cBump, 2.2), false),
     };
   }
 
@@ -422,7 +448,7 @@ export class ProceduralTextures {
   dispose(): void {
     this.asphalt.map.dispose();
     this.asphalt.roughnessMap.dispose();
-    this.asphalt.bumpMap.dispose();
+    this.asphalt.normalMap.dispose();
     this.sidewalk.dispose();
     this.waterBump.dispose();
     this.manholeMap.dispose();

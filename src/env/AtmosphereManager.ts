@@ -83,8 +83,8 @@ export const WEATHER_PRESETS: Record<WeatherPreset, AtmosphereConfig> = {
     exposure: 1.2,
     waterColor: 0x0c2133,
     waterRoughness: 0.06,
-    asphaltRoughness: 0.18,
-    asphaltMetalness: 0.6,
+    asphaltRoughness: 0.2,
+    asphaltMetalness: 0.12,
     nightFactor: 1.0,
     rainActive: true,
     autoHeadlights: true,
@@ -215,10 +215,10 @@ export class AtmosphereManager {
     this.sunLight = new THREE.DirectionalLight(0xffb36b, 2.45);
     this.sunLight.position.set(-480, 130, -240);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(4096, 4096);
     this.sunLight.shadow.camera.near = 20;
     this.sunLight.shadow.camera.far = 1100;
-    const sc = 195;
+    const sc = 80; // tight frustum following the bus: sharper shadows
     this.sunLight.shadow.camera.left = -sc;
     this.sunLight.shadow.camera.right = sc;
     this.sunLight.shadow.camera.top = sc;
@@ -268,7 +268,7 @@ export class AtmosphereManager {
     const rainCount = q === 'high' ? this.rainCount : q === 'medium' ? 400 : 180;
     this.rainLines.geometry.setDrawRange(0, rainCount * 2);
 
-    const targetMap = q === 'high' ? 2048 : 1024;
+    const targetMap = q === 'high' ? 4096 : 2048;
     this.sunLight.castShadow = q !== 'low';
     if (q !== 'low' && this.sunLight.shadow.mapSize.x !== targetMap) {
       this.sunLight.shadow.mapSize.set(targetMap, targetMap);

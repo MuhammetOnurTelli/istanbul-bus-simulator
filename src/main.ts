@@ -1,3 +1,4 @@
+import { PostFX } from './env/PostFX';
 import * as THREE from 'three';
 import './style.css';
 import { IstanbulFriction } from './ai/IstanbulFriction';
@@ -51,6 +52,7 @@ class IstanbulBusApp {
   private paused = false;
   private activeRouteId: RouteId = '50H';
   private quality: GraphicsQuality = 'high';
+  private postfx!: PostFX;
   private accumulator = 0;
   private lastTime = performance.now();
   private elapsed = 0;
@@ -84,6 +86,7 @@ class IstanbulBusApp {
     this.scene.add(this.terrainWater.group, this.roadGeometry.group, this.landmarks.group, this.cityProps.group);
 
     this.atmosphere = new AtmosphereManager(this.scene, this.renderer);
+    this.renderer.info.autoReset = false;
     this.windshieldRain = new WindshieldRain(document.body);
     this.audio = new AudioEngine();
 
@@ -118,6 +121,7 @@ class IstanbulBusApp {
     this.placeBusAtRoute('50H');
 
     const hudRoot = document.getElementById('hud-root')!;
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera);
     this.hud = new HudController(hudRoot, this.network, {
       onStartShift: (routeId, variant, livery, weather, quality) => {
         this.audio.init();
@@ -248,6 +252,7 @@ class IstanbulBusApp {
       this.renderer.setPixelRatio(1);
       this.renderer.shadowMap.enabled = false;
     }
+    this.postfx?.setQuality(q);
   }
 
   private bindInputs(): void {
@@ -355,6 +360,7 @@ class IstanbulBusApp {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.postfx.resize();
   }
 
   private loop(now: number): void {
@@ -409,7 +415,7 @@ class IstanbulBusApp {
     }
 
     this.cameraCtrl.renderMirrors(this.renderer, this.scene, this.physics.state, this.shiftStarted && this.quality !== 'low');
-    this.renderer.render(this.scene, this.camera);
+    this.postfx.render(this.atmosphere.preset);
 
     const s = this.physics.state;
     const telemetry: HudTelemetry = {
