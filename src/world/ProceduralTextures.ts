@@ -59,6 +59,7 @@ export class ProceduralTextures {
   readonly sidewalk: THREE.CanvasTexture;
   readonly waterBump: THREE.CanvasTexture;
   readonly manholeMap: THREE.CanvasTexture;
+  readonly drainGrateMap: THREE.CanvasTexture;
   readonly seatFabricMap: THREE.CanvasTexture;
   readonly facades: Record<'historic' | 'waterfront' | 'urban' | 'modern' | 'asian', FacadeTextureSet>;
   private readonly stopBoardCache = new Map<string, THREE.CanvasTexture>();
@@ -69,6 +70,7 @@ export class ProceduralTextures {
     this.sidewalk = this.createSidewalkTexture();
     this.waterBump = this.createWaterBumpTexture();
     this.manholeMap = this.createManholeTexture();
+    this.drainGrateMap = this.createDrainGrateTexture();
     this.seatFabricMap = this.createSeatFabricTexture();
     this.facades = {
       historic: this.createFacadeTexture('historic', 101),
@@ -103,6 +105,22 @@ export class ProceduralTextures {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('İSKİ', 64, 64);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  private createDrainGrateTexture(): THREE.CanvasTexture {
+    const [c, ctx] = makeCanvas(64, 128);
+    ctx.fillStyle = '#25292e';
+    ctx.fillRect(0, 0, 64, 128);
+    ctx.strokeStyle = '#555d66';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 60, 124);
+    ctx.fillStyle = '#0d0f12';
+    for (let y = 12; y < 116; y += 14) {
+      ctx.fillRect(10, y, 44, 7);
+    }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
@@ -318,9 +336,12 @@ export class ProceduralTextures {
           const x = col * colW + 6;
           ctx.fillStyle = '#2d3f4d';
           ctx.fillRect(x, y + 10, colW - 12, floorH - 14);
-          if (rng() < 0.72) {
-            eCtx.fillStyle = '#ffcb74';
+          // Balanced warm shopfront emissive (prevents blown-out white UnrealBloomPass glare)
+          if (rng() < 0.65) {
+            eCtx.fillStyle = rng() > 0.35 ? '#c48f4d' : '#a8875a';
             eCtx.fillRect(x + 2, y + 12, colW - 16, floorH - 18);
+            eCtx.fillStyle = '#000000';
+            eCtx.fillRect(x + (colW - 12) * 0.5 - 1, y + 12, 2, floorH - 18);
           }
         }
         continue;
@@ -452,6 +473,7 @@ export class ProceduralTextures {
     this.sidewalk.dispose();
     this.waterBump.dispose();
     this.manholeMap.dispose();
+    this.drainGrateMap.dispose();
     this.seatFabricMap.dispose();
     Object.values(this.facades).forEach((f) => {
       f.map.dispose();

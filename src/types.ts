@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 
 export type BusVariant = 'solo' | 'articulated';
 export type BusLivery = 'red_iett' | 'yellow_iett';
+export type ShiftMode = 'career' | 'free';
 export type WeatherPreset = 'morning' | 'golden' | 'night_rain' | 'fog';
 export type CameraMode = 'cockpit' | 'chase' | 'orbit' | 'roof';
 export type GraphicsQuality = 'high' | 'medium' | 'low';
@@ -185,6 +186,7 @@ export interface BusState {
   suspPitchOffset: number;
   suspRollOffset: number;
   lastImpact: number;
+  curbScrape: boolean;
 }
 
 export interface InputState {
@@ -207,6 +209,8 @@ export interface TransitEventToast {
 export interface ShiftSummary {
   routeId: RouteId;
   routeCode: string;
+  mode: ShiftMode;
+  grade: 'S' | 'A' | 'B' | 'C' | 'D';
   returnRouteId?: RouteId;
   score: number;
   stopsServed: number;
@@ -259,6 +263,7 @@ export interface HudTelemetry {
   headlights: boolean;
   wipersOn: boolean;
   livery: BusLivery;
+  shiftMode: ShiftMode;
   stopRequested: boolean;
   offRoute: boolean;
   layoverRemainingSec: number;

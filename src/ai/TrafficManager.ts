@@ -11,6 +11,8 @@ interface AIVehicle {
   mesh: THREE.Group;
   brakeMat: THREE.MeshBasicMaterial;
   headMat: THREE.MeshBasicMaterial;
+  leftSignalMat: THREE.MeshBasicMaterial;
+  rightSignalMat: THREE.MeshBasicMaterial;
   segmentId: string;
   s: number;
   direction: Direction;
@@ -24,6 +26,9 @@ interface AIVehicle {
   worldPos: THREE.Vector3;
   yaw: number;
   stuckTimer: number;
+  dwellTimer: number;
+  dwellCooldown: number;
+  pullOutSignalTimer: number;
   waitingAtLight: boolean;
   braking: boolean;
   nextChoiceId: string | null;
@@ -180,12 +185,19 @@ export class TrafficManager {
 
     const headMat = new THREE.MeshBasicMaterial({ color: 0xe6e6e0 });
     const brakeMat = new THREE.MeshBasicMaterial({ color: 0x4a0f0f });
+    const leftSignalMat = new THREE.MeshBasicMaterial({ color: 0x3b2806 });
+    const rightSignalMat = new THREE.MeshBasicMaterial({ color: 0x3b2806 });
     for (const sx of [-1, 1] as const) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.05), headMat);
       hl.position.set(sx * (sp.w * 0.34), 0.72, sp.l * 0.5 + 0.02);
       const bl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.05), brakeMat);
       bl.position.set(sx * (sp.w * 0.34), 0.78, -sp.l * 0.5 - 0.02);
-      g.add(hl, bl);
+      const sigMat = sx === 1 ? leftSignalMat : rightSignalMat;
+      const sf = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.05), sigMat);
+      sf.position.set(sx * (sp.w * 0.44), 0.88, sp.l * 0.5 + 0.02);
+      const sr = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.05), sigMat);
+      sr.position.set(sx * (sp.w * 0.44), 0.94, -sp.l * 0.5 - 0.02);
+      g.add(hl, bl, sf, sr);
     }
 
     const lat = this.network.getLaneCenterOffset(segmentId, direction, laneIndex);
@@ -202,6 +214,8 @@ export class TrafficManager {
       mesh: g,
       brakeMat,
       headMat,
+      leftSignalMat,
+      rightSignalMat,
       segmentId,
       s,
       direction,
@@ -215,6 +229,9 @@ export class TrafficManager {
       worldPos: frame.position.clone(),
       yaw,
       stuckTimer: 0,
+      dwellTimer: 0,
+      dwellCooldown: 12 + Math.random() * 18,
+      pullOutSignalTimer: 0,
       waitingAtLight: false,
       braking: false,
       nextChoiceId: null,
@@ -236,6 +253,7 @@ export class TrafficManager {
   update(dt: number, player: BusState, nightFactor: number): void {
     let stuck = 0;
     const lim = this.activeCount;
+    const blinkOn = Math.floor(performance.now() / 320) % 2 === 0;
 
     for (let vi = 0; vi < lim; vi++) {
       const v = this.vehicles[vi];
@@ -245,6 +263,27 @@ export class TrafficManager {
       let targetSpeed = Math.min(v.desiredSpeed, speedLimitMs);
       let mustStop = false;
       v.waitingAtLight = false;
+
+      // Authentic Istanbul Taxi hail & AI İETT Bus kerbside stop dwell with flashing blinkers
+      v.dwellCooldown = Math.max(0, v.dwellCooldown - dt);
+      v.pullOutSignalTimer = Math.max(0, v.pullOutSignalTimer - dt);
+      if (v.dwellTimer > 0) {
+        v.dwellTimer = Math.max(0, v.dwellTimer - dt);
+        targetSpeed = 0;
+        mustStop = true;
+        if (v.dwellTimer === 0) v.pullOutSignalTimer = 3.2;
+      } else if (
+        (v.kind === 'taxi' || v.kind === 'bus') &&
+        v.laneIndex === 0 &&
+        v.dwellCooldown <= 0 &&
+        v.s > 40 &&
+        v.s < seg.length - 45 &&
+        !seg.def.bridgeType &&
+        Math.random() < 0.0022
+      ) {
+        v.dwellTimer = 3.2;
+        v.dwellCooldown = 26 + Math.random() * 24;
+      }
 
       // 1) Double-parked obstacle lane change with safe gap check
       const obstacle = this.friction.getUpcomingDoubleParked(v.segmentId, v.s, v.direction, v.lateralOffset, 30);
@@ -355,8 +394,8 @@ export class TrafficManager {
         }
       }
 
-      // Anti-stuck watchdog (red-light stops are valid, never counted as stuck)
-      if (v.speed < 0.25 && !v.waitingAtLight) {
+      // Anti-stuck watchdog (valid red-light or kerbside taxi/bus dwell never counted as stuck)
+      if (v.speed < 0.25 && !v.waitingAtLight && v.dwellTimer <= 0) {
         v.stuckTimer += dt;
         if (v.stuckTimer > 5.0) {
           stuck++;
@@ -380,6 +419,10 @@ export class TrafficManager {
 
       v.brakeMat.color.setHex(v.braking ? 0xff2626 : 0x4a0f0f);
       v.headMat.color.setHex(nightFactor > 0.25 ? 0xfff0c4 : 0xd2d6dc);
+      const sigLeft = (v.targetLaneIndex > v.laneIndex || v.pullOutSignalTimer > 0) && blinkOn;
+      const sigRight = (v.targetLaneIndex < v.laneIndex || v.dwellTimer > 0) && blinkOn;
+      v.leftSignalMat.color.setHex(sigLeft ? 0xffb319 : 0x3b2806);
+      v.rightSignalMat.color.setHex(sigRight ? 0xffb319 : 0x3b2806);
     }
 
     this.stuckCount = stuck;

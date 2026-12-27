@@ -131,6 +131,7 @@ export class BusPhysics {
       suspPitchOffset: 0,
       suspRollOffset: 0,
       lastImpact: 0,
+      curbScrape: false,
     };
   }
 
@@ -188,6 +189,7 @@ export class BusPhysics {
     st.suspRollVel = 0;
     st.suspHeaveVel = 0;
     st.lastImpact = 0;
+    st.curbScrape = false;
   }
 
   setVariant(variant: BusVariant): void {
@@ -244,6 +246,7 @@ export class BusPhysics {
   step(dt: number, input: InputState): void {
     const s = this.state;
     s.lastImpact = 0;
+    s.curbScrape = false;
     const isArtic = s.variant === 'articulated';
     const mass = isArtic ? 19500 : 13200;
     const wheelbase = isArtic ? 5.65 : 5.95;
@@ -421,6 +424,7 @@ export class BusPhysics {
       s.position.x -= proj.frame.right.x * sign * excess;
       s.position.z -= proj.frame.right.z * sign * excess;
       s.lateralOffset = sign * maxLat;
+      if (Math.abs(s.speed) > 1.8) s.curbScrape = true;
       s.speed *= 0.96;
     }
 

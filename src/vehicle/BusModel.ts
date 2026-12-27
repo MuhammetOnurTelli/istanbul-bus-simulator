@@ -225,16 +225,44 @@ export class BusModel {
     this.fleetDecalTex.dispose();
     this.fleetDecalTex = createFleetDecalTexture(isRed ? 'C-1504' : 'O-3218', isRed);
 
-    // Livery palette: New Modern Red İETT vs Classic Yellow İETT
+    // Photorealistic clearcoat municipal livery (MeshPhysicalMaterial) + reflective tinted glass
     const bodyHex = isRed ? 0xb91c28 : 0xf4be17;
     const accentHex = isRed ? 0xf2f4f7 : 0x22262c;
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: isRed ? 0.28 : 0.34, metalness: isRed ? 0.22 : 0.16 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.38, metalness: 0.1 });
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: bodyHex,
+      roughness: isRed ? 0.24 : 0.3,
+      metalness: isRed ? 0.22 : 0.16,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      reflectivity: 0.9,
+    });
+    const accentMat = new THREE.MeshPhysicalMaterial({
+      color: accentHex,
+      roughness: 0.34,
+      metalness: 0.1,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.16,
+    });
     const darkBandMat = new THREE.MeshStandardMaterial({ color: 0x16191f, roughness: 0.26, metalness: 0.38 });
     const rubberMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.92 });
     const whiteRoofMat = new THREE.MeshStandardMaterial({ color: 0xe6e8eb, roughness: 0.45, metalness: 0.1 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x182530, roughness: 0.08, metalness: 0.3, transparent: true, opacity: isRed ? 0.46 : 0.36 });
-    const clearPartMat = new THREE.MeshStandardMaterial({ color: 0xc2e2f5, roughness: 0.1, transparent: true, opacity: 0.26 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x182530,
+      roughness: 0.05,
+      metalness: 0.18,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      reflectivity: 1.0,
+      transparent: true,
+      opacity: isRed ? 0.44 : 0.35,
+    });
+    const clearPartMat = new THREE.MeshPhysicalMaterial({
+      color: 0xc2e2f5,
+      roughness: 0.08,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.26,
+    });
     const floorMat = new THREE.MeshStandardMaterial({ color: 0x3b4047, roughness: 0.85 });
     const seatMat = new THREE.MeshStandardMaterial({ map: this.seatFabricTex, roughness: 0.72 });
     const poleMat = new THREE.MeshStandardMaterial({ color: 0xf4be17, roughness: 0.35, metalness: 0.55 });
@@ -558,9 +586,14 @@ export class BusModel {
       const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.51, 0.51, 0.32, 18), tireMat);
       tire.rotation.z = Math.PI * 0.5;
       tire.castShadow = true;
-      const rimMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.34, 12), rimMat);
+      const rimMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.34, 14), rimMat);
       rimMesh.rotation.z = Math.PI * 0.5;
-      wg.add(tire, rimMesh);
+      const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.37, 10), darkBandMat);
+      hubCap.rotation.z = Math.PI * 0.5;
+      const lugRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.02, 5, 12), rimMat);
+      lugRing.rotation.y = Math.PI * 0.5;
+      lugRing.position.x = wx > 0 ? 0.175 : -0.175;
+      wg.add(tire, rimMesh, hubCap, lugRing);
       this.spinningWheels.push(wg);
       return wg;
     };

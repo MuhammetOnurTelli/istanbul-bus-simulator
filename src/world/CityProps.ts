@@ -88,6 +88,33 @@ export class CityProps {
       tMesh.instanceMatrix.needsUpdate = true;
       this.group.add(tMesh);
     }
+
+    // Grounded parked residential cars tucked onto wide sidewalk aprons (never blocking travel lanes!)
+    const parkedMats: THREE.Matrix4[] = [];
+    for (const seg of network.getAllSegments()) {
+      if (seg.def.bridgeType || seg.def.id === 'cebeci_peronlar_loop' || seg.def.id === 'alibeykoy_metro_loop') continue;
+      if (seg.def.sidewalkWidth < 3.0) continue;
+      for (let s = 48; s < seg.length - 48; s += 88) {
+        if (BUS_STOPS.some((st) => st.segmentId === seg.def.id && Math.abs(st.s - s) < 28)) continue;
+        const f = network.sampleFrame(seg.def.id, s, -(seg.halfWidth + 2.25));
+        dummy.position.set(f.position.x, f.position.y + 0.88, f.position.z);
+        dummy.rotation.set(0, Math.atan2(f.tangent.x, f.tangent.z), 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        parkedMats.push(dummy.matrix.clone());
+      }
+    }
+    if (parkedMats.length > 0) {
+      const pMesh = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1.78, 1.32, 4.15),
+        new THREE.MeshPhysicalMaterial({ color: 0x455364, roughness: 0.36, metalness: 0.35, clearcoat: 0.8 }),
+        parkedMats.length,
+      );
+      parkedMats.forEach((m, i) => pMesh.setMatrixAt(i, m));
+      pMesh.instanceMatrix.needsUpdate = true;
+      pMesh.castShadow = true;
+      this.group.add(pMesh);
+    }
   }
 
   private buildDistrictBuildings(network: RoadNetwork, textures: ProceduralTextures): void {

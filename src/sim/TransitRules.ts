@@ -4,6 +4,7 @@ import type {
   GpsTurnHint,
   RouteDef,
   RouteId,
+  ShiftMode,
   ShiftSummary,
   TrafficLightColor,
   TrafficLightState,
@@ -24,6 +25,7 @@ const FARE_STUDENT = 9.76;
 
 export class TransitRules {
   route: RouteDef = ROUTES['50H'];
+  shiftMode: ShiftMode = 'career';
   schedule: number[] = [];
   stopIndex = 0;
   routeCompleted = false;
@@ -60,6 +62,7 @@ export class TransitRules {
   private swerveCooldown = 0;
   private speedPenaltyCooldown = 0;
   private collisionCooldown = 0;
+  private curbCooldown = 0;
   private passedRedIds = new Set<string>();
   private stopLeftSignalUsed = false;
   private requestedForStopIdx = -1;
@@ -71,8 +74,9 @@ export class TransitRules {
     this.schedule = computeRouteSchedule('50H', network);
   }
 
-  startRoute(routeId: RouteId, variant: 'solo' | 'articulated'): void {
+  startRoute(routeId: RouteId, variant: 'solo' | 'articulated', shiftMode: ShiftMode = this.shiftMode): void {
     this.route = ROUTES[routeId];
+    this.shiftMode = shiftMode;
     this.schedule = computeRouteSchedule(routeId, this.network);
     this.stopIndex = 0;
     this.routeCompleted = false;
@@ -153,6 +157,16 @@ export class TransitRules {
     return 'straight';
   }
 
+  private computeGrade(): 'S' | 'A' | 'B' | 'C' | 'D' {
+    const pct = this.route.stops.length > 0 ? this.stopsServed / this.route.stops.length : 1;
+    const composite = pct * 40 + (this.comfortScore / 100) * 30 + (this.disciplineScore / 100) * 30;
+    if (composite >= 92 && this.stopsMissed === 0) return 'S';
+    if (composite >= 82) return 'A';
+    if (composite >= 68) return 'B';
+    if (composite >= 52) return 'C';
+    return 'D';
+  }
+
   private finalizeShift(): void {
     this.routeCompleted = true;
     this.stopRequested = false;
@@ -161,6 +175,8 @@ export class TransitRules {
     this.summary = {
       routeId: this.route.id,
       routeCode: this.route.code,
+      mode: this.shiftMode,
+      grade: this.computeGrade(),
       returnRouteId: this.route.returnRouteId,
       score: Math.round(this.totalScore),
       stopsServed: this.stopsServed,
@@ -182,6 +198,7 @@ export class TransitRules {
     this.swerveCooldown = Math.max(0, this.swerveCooldown - dt);
     this.speedPenaltyCooldown = Math.max(0, this.speedPenaltyCooldown - dt);
     this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
+    this.curbCooldown = Math.max(0, this.curbCooldown - dt);
     if (this.layoverRemainingSec > 0) this.layoverRemainingSec = Math.max(0, this.layoverRemainingSec - dt);
     if (this.announcementTimer > 0) {
       this.announcementTimer -= dt;
@@ -189,12 +206,14 @@ export class TransitRules {
     }
     this.toasts = this.toasts.filter((t) => t.expiresAt > this.shiftTimeSec);
 
-    if (bus.acceleration < -4.4 && bus.speedKmh > 6 && this.harshBrakeCooldown <= 0) {
+    const isCareer = this.shiftMode === 'career';
+
+    if (isCareer && bus.acceleration < -4.4 && bus.speedKmh > 6 && this.harshBrakeCooldown <= 0) {
       this.comfortScore = Math.max(10, this.comfortScore - 6);
       this.totalScore -= 25;
       this.pushToast('Harsh braking — passengers unsettled', '-6% comfort', 'warn');
       this.harshBrakeCooldown = 3.2;
-    } else if (Math.abs(bus.lateralAccel) > 4.2 && bus.speedKmh > 18 && this.swerveCooldown <= 0) {
+    } else if (isCareer && Math.abs(bus.lateralAccel) > 4.2 && bus.speedKmh > 18 && this.swerveCooldown <= 0) {
       this.comfortScore = Math.max(10, this.comfortScore - 4);
       this.totalScore -= 15;
       this.pushToast('Sharp cornering', '-4% comfort', 'warn');
@@ -203,7 +222,14 @@ export class TransitRules {
       this.comfortScore = Math.min(100, this.comfortScore + dt * 0.4);
     }
 
-    if (bus.lastImpact > 1.2 && this.collisionCooldown <= 0) {
+    if (isCareer && bus.curbScrape && this.curbCooldown <= 0) {
+      this.disciplineScore = Math.max(5, this.disciplineScore - 4);
+      this.totalScore -= 15;
+      this.pushToast('Curb scrape', '-15 pts', 'warn');
+      this.curbCooldown = 2.8;
+    }
+
+    if (isCareer && bus.lastImpact > 1.2 && this.collisionCooldown <= 0) {
       this.comfortScore = Math.max(5, this.comfortScore - 10);
       this.disciplineScore = Math.max(5, this.disciplineScore - 10);
       this.totalScore -= 60;
@@ -211,7 +237,7 @@ export class TransitRules {
       this.collisionCooldown = 2.0;
     }
 
-    if (Math.abs(bus.speedKmh) > bus.speedLimitKmh + 8 && this.speedPenaltyCooldown <= 0) {
+    if (isCareer && Math.abs(bus.speedKmh) > bus.speedLimitKmh + 8 && this.speedPenaltyCooldown <= 0) {
       this.disciplineScore = Math.max(10, this.disciplineScore - 5);
       this.totalScore -= 20;
       this.pushToast(`Speeding (${Math.round(Math.abs(bus.speedKmh))}/${bus.speedLimitKmh} km/h)`, '-5%', 'bad');
@@ -227,7 +253,7 @@ export class TransitRules {
           this.upcomingLight = { color: tl.color, remaining: Math.ceil(tl.remainingSec), distance: Math.max(0, Math.round(d)) };
         }
       }
-      if (d < -0.5 && d > -5 && tl.color === 'red' && bus.speed > 2.2 && !this.passedRedIds.has(tl.def.id)) {
+      if (isCareer && d < -0.5 && d > -5 && tl.color === 'red' && bus.speed > 2.2 && !this.passedRedIds.has(tl.def.id)) {
         this.passedRedIds.add(tl.def.id);
         this.disciplineScore = Math.max(0, this.disciplineScore - 15);
         this.totalScore -= 100;

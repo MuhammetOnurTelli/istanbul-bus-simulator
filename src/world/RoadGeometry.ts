@@ -290,6 +290,37 @@ export class RoadGeometry {
     mats.forEach((m, i) => mh.setMatrixAt(i, m));
     mh.instanceMatrix.needsUpdate = true;
     this.group.add(mh);
+
+    // Instanced kerbside stormwater drainage grates (mazgal)
+    const grateMats: THREE.Matrix4[] = [];
+    for (const seg of this.network.getAllSegments()) {
+      if (seg.def.bridgeType) continue;
+      for (let s = 26; s < seg.length - 20; s += 56) {
+        const f = this.network.sampleFrame(seg.def.id, s, seg.halfWidth - 0.52);
+        dummy.position.set(f.position.x, f.position.y + 0.028, f.position.z);
+        dummy.rotation.set(-Math.PI * 0.5, 0, Math.atan2(f.tangent.x, f.tangent.z));
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        grateMats.push(dummy.matrix.clone());
+      }
+    }
+    if (grateMats.length > 0) {
+      const grates = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(0.48, 0.92),
+        new THREE.MeshStandardMaterial({
+          map: textures.drainGrateMap,
+          roughness: 0.6,
+          metalness: 0.75,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        }),
+        grateMats.length,
+      );
+      grateMats.forEach((m, i) => grates.setMatrixAt(i, m));
+      grates.instanceMatrix.needsUpdate = true;
+      this.group.add(grates);
+    }
   }
 
   private buildAllSegments(): void {

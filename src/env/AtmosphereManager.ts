@@ -223,8 +223,8 @@ export class AtmosphereManager {
     this.sunLight.shadow.camera.right = sc;
     this.sunLight.shadow.camera.top = sc;
     this.sunLight.shadow.camera.bottom = -sc;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.06;
+    this.sunLight.shadow.bias = -0.0008;
+    this.sunLight.shadow.normalBias = 0.12;
     scene.add(this.sunLight, this.sunLight.target);
 
     this.rainPositions = new Float32Array(this.rainCount * 2 * 3);

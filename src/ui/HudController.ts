@@ -7,13 +7,21 @@ import type {
   GraphicsQuality,
   HudTelemetry,
   RouteId,
+  ShiftMode,
   TrafficLightState,
   WeatherPreset,
 } from '../types';
 import type { RoadNetwork } from '../world/RoadNetwork';
 
 export interface HudCallbacks {
-  onStartShift: (routeId: RouteId, variant: BusVariant, livery: BusLivery, weather: WeatherPreset, quality: GraphicsQuality) => void;
+  onStartShift: (
+    routeId: RouteId,
+    variant: BusVariant,
+    livery: BusLivery,
+    weather: WeatherPreset,
+    quality: GraphicsQuality,
+    shiftMode: ShiftMode,
+  ) => void;
   onRestartShift: () => void;
   onPauseToggle: () => void;
   onBackToDispatch: () => void;
@@ -22,6 +30,7 @@ export interface HudCallbacks {
   onLiveryChange: (livery: BusLivery) => void;
   onWeatherChange: (weather: WeatherPreset) => void;
   onCameraChange: (mode: CameraMode) => void;
+  onCockpitFovChange: (fov: number) => void;
   onQualityChange: (q: GraphicsQuality) => void;
   onVolumeChange: (v: number) => void;
   onMuteToggle: (m: boolean) => void;
@@ -43,6 +52,7 @@ export class HudController {
   private selectedLivery: BusLivery = 'red_iett';
   private selectedWeather: WeatherPreset = 'golden';
   private selectedQuality: GraphicsQuality = 'high';
+  private selectedShiftMode: ShiftMode = 'career';
   private muted = false;
   private announcementsEnabled = true;
   private drawerOpen = false;
@@ -154,11 +164,15 @@ export class HudController {
             </div>
           </div>
           <div class="dispatch-section">
-            <div class="dispatch-label">Graphics Preset</div>
-            <div class="segmented-row three">
+            <div class="dispatch-label">Graphics Preset &amp; Mode</div>
+            <div class="segmented-row three" style="margin-bottom:5px;">
               <button class="seg-btn" data-quality="low">Low</button>
               <button class="seg-btn" data-quality="medium">Medium</button>
               <button class="seg-btn active" data-quality="high">High</button>
+            </div>
+            <div class="segmented-row">
+              <button class="seg-btn active" data-mode="career">Shift / Career</button>
+              <button class="seg-btn" data-mode="free">Free Drive</button>
             </div>
           </div>
           <button class="start-btn" id="start-shift-btn">Drive</button>
@@ -187,7 +201,10 @@ export class HudController {
       <div class="summary-overlay hidden hud-interactive" id="summary-overlay">
         <div class="summary-card">
           <div class="dispatch-eyebrow"><span class="dispatch-dot"></span> Shift Completed</div>
-          <h2 class="dispatch-title" id="summary-title">Route Summary</h2>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <h2 class="dispatch-title" id="summary-title" style="margin:0;">Route Summary</h2>
+            <div class="grade-badge" id="summary-grade">A</div>
+          </div>
           <div class="summary-grid" id="summary-stats"></div>
           <button class="start-btn" id="btn-summary-return" style="display:none;margin-bottom:8px;">Drive Return Leg</button>
           <button class="secondary-btn" id="btn-summary-restart">Restart Shift</button>
@@ -313,6 +330,10 @@ export class HudController {
             <option value="orbit">3 — Exterior Orbit (Drag + Zoom)</option>
             <option value="roof">4 — Roof / Panoramic</option>
           </select>
+        </div>
+        <div class="drawer-group">
+          <label>Cockpit FOV (<span id="fov-val">78°</span>)</label>
+          <input class="drawer-range" id="rng-fov" type="range" min="64" max="92" step="1" value="78" />
         </div>
         <div class="drawer-group">
           <label>Graphics Quality</label>
@@ -443,12 +464,26 @@ export class HudController {
       });
     });
 
+    this.root.querySelectorAll('[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedShiftMode = (btn as HTMLElement).dataset.mode as ShiftMode;
+        this.root.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
     this.root.querySelector('#start-shift-btn')!.addEventListener('click', () => {
       this.dispatchOverlay.classList.add('hidden');
       this.pauseOverlay.classList.add('hidden');
       this.summaryOverlay.classList.add('hidden');
       this.lastSummaryShown = false;
-      this.callbacks.onStartShift(this.selectedRoute, this.selectedVariant, this.selectedLivery, this.selectedWeather, this.selectedQuality);
+      this.callbacks.onStartShift(
+        this.selectedRoute,
+        this.selectedVariant,
+        this.selectedLivery,
+        this.selectedWeather,
+        this.selectedQuality,
+        this.selectedShiftMode,
+      );
     });
 
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => this.callbacks.onPauseToggle());
@@ -533,6 +568,11 @@ export class HudController {
     });
     this.root.querySelector('#sel-quality')!.addEventListener('change', (e) => {
       this.callbacks.onQualityChange((e.target as HTMLSelectElement).value as GraphicsQuality);
+    });
+    this.root.querySelector('#rng-fov')!.addEventListener('input', (e) => {
+      const fov = parseInt((e.target as HTMLInputElement).value, 10);
+      (this.root.querySelector('#fov-val') as HTMLElement).textContent = `${fov}°`;
+      this.callbacks.onCockpitFovChange(fov);
     });
     this.root.querySelector('#rng-vol')!.addEventListener('input', (e) => {
       this.callbacks.onVolumeChange(parseFloat((e.target as HTMLInputElement).value));
@@ -646,6 +686,7 @@ export class HudController {
       this.lastSummaryShown = true;
       this.pendingReturnRouteId = t.summary.returnRouteId;
       (this.root.querySelector('#summary-title') as HTMLElement).textContent = `Line ${t.summary.routeCode} Finished`;
+      (this.root.querySelector('#summary-grade') as HTMLElement).textContent = t.summary.grade;
       this.summaryReturnBtn.style.display = this.pendingReturnRouteId ? 'block' : 'none';
       if (this.pendingReturnRouteId) {
         this.summaryReturnBtn.textContent = `Drive Return: ${ROUTES[this.pendingReturnRouteId].destination}`;

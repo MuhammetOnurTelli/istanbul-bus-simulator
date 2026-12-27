@@ -10,7 +10,7 @@ import { WindshieldRain } from './env/WindshieldRain';
 import { BusPhysics } from './sim/BusPhysics';
 import { getRouteDirection, ROUTES } from './sim/RouteDefinitions';
 import { TransitRules } from './sim/TransitRules';
-import type { BusLivery, BusVariant, GraphicsQuality, HudTelemetry, InputState, RouteId, WeatherPreset } from './types';
+import type { BusLivery, BusVariant, GraphicsQuality, HudTelemetry, InputState, RouteId, ShiftMode, WeatherPreset } from './types';
 import { DebugOverlay } from './ui/DebugOverlay';
 import { HudController } from './ui/HudController';
 import { BusModel } from './vehicle/BusModel';
@@ -51,6 +51,7 @@ class IstanbulBusApp {
   private shiftStarted = false;
   private paused = false;
   private activeRouteId: RouteId = '50H';
+  private activeShiftMode: ShiftMode = 'career';
   private quality: GraphicsQuality = 'high';
   private postfx!: PostFX;
   private accumulator = 0;
@@ -123,12 +124,13 @@ class IstanbulBusApp {
     const hudRoot = document.getElementById('hud-root')!;
     this.postfx = new PostFX(this.renderer, this.scene, this.camera);
     this.hud = new HudController(hudRoot, this.network, {
-      onStartShift: (routeId, variant, livery, weather, quality) => {
+      onStartShift: (routeId, variant, livery, weather, quality, shiftMode) => {
         this.audio.init();
         this.shiftStarted = true;
         this.paused = false;
         this.hud.setPaused(false);
         this.activeRouteId = routeId;
+        this.activeShiftMode = shiftMode;
         this.setVariant(variant);
         this.setLivery(livery);
         this.setQuality(quality);
@@ -159,6 +161,7 @@ class IstanbulBusApp {
       onLiveryChange: (livery) => this.setLivery(livery),
       onWeatherChange: (weather) => this.applyWeather(weather),
       onCameraChange: (mode) => this.cameraCtrl.setMode(mode),
+      onCockpitFovChange: (fov) => this.cameraCtrl.setCockpitFov(fov),
       onQualityChange: (q) => this.setQuality(q),
       onVolumeChange: (v) => this.audio.setVolume(v),
       onMuteToggle: (m) => this.audio.setMuted(m),
@@ -189,7 +192,7 @@ class IstanbulBusApp {
     this.traffic.resetAroundPlayer(this.physics.state);
     this.cameraCtrl.snap();
     if (this.shiftStarted) {
-      this.rules.startRoute(this.activeRouteId, this.physics.state.variant);
+      this.rules.startRoute(this.activeRouteId, this.physics.state.variant, this.activeShiftMode);
     }
   }
 
@@ -449,6 +452,7 @@ class IstanbulBusApp {
       headlights: s.headlights,
       wipersOn: s.wipersOn,
       livery: s.livery,
+      shiftMode: this.activeShiftMode,
       stopRequested: this.rules.stopRequested,
       offRoute: this.rules.offRoute,
       layoverRemainingSec: this.rules.layoverRemainingSec,

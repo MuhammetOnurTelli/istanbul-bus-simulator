@@ -55,9 +55,10 @@ export class Landmarks {
     const domeMat = new THREE.MeshStandardMaterial({ color: 0x6c7a86, roughness: 0.5, metalness: 0.35 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xf4be17, roughness: 0.28, metalness: 0.85 });
 
-    // Deep foundation plinth so mosque sits grounded on hill slopes
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(scale * 1.65, 16, scale * 1.65), stoneMat);
-    plinth.position.y = -8;
+    // Deep foundation plinth extending cleanly below sea level so mosques never float on hills
+    const plinthH = baseY + 12;
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(scale * 1.65, plinthH, scale * 1.65), stoneMat);
+    plinth.position.y = -plinthH * 0.5;
     m.add(plinth);
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(scale * 1.45, scale * 0.72, scale * 1.45), stoneMat);

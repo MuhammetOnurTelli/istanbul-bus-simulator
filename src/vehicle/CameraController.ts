@@ -19,6 +19,9 @@ export class CameraController {
   private readonly smoothPos = new THREE.Vector3();
   private readonly smoothLook = new THREE.Vector3();
   private initialized = false;
+  private cockpitFov = 78;
+  private headBobX = 0;
+  private headBobZ = 0;
 
   private readonly leftRT: THREE.WebGLRenderTarget;
   private readonly rightRT: THREE.WebGLRenderTarget;
@@ -78,8 +81,16 @@ export class CameraController {
 
   setMode(mode: CameraMode): void {
     this.mode = mode;
-    this.camera.fov = mode === 'cockpit' ? 78 : mode === 'roof' ? 58 : 54;
+    this.camera.fov = mode === 'cockpit' ? this.cockpitFov : mode === 'roof' ? 58 : 54;
     this.camera.updateProjectionMatrix();
+  }
+
+  setCockpitFov(fovDeg: number): void {
+    this.cockpitFov = THREE.MathUtils.clamp(fovDeg, 64, 92);
+    if (this.mode === 'cockpit') {
+      this.camera.fov = this.cockpitFov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   cycleMode(): CameraMode {
@@ -109,6 +120,10 @@ export class CameraController {
     if (this.mode === 'cockpit') {
       const eyeWorld = new THREE.Vector3();
       this.busModel.cockpitEyeAnchor.getWorldPosition(eyeWorld);
+      // Subtle driver inertial head-bob on braking/acceleration & cornering
+      this.headBobX = THREE.MathUtils.lerp(this.headBobX, THREE.MathUtils.clamp(-state.lateralAccel * 0.015, -0.06, 0.06), Math.min(1, dt * 8));
+      this.headBobZ = THREE.MathUtils.lerp(this.headBobZ, THREE.MathUtils.clamp(-state.acceleration * 0.012, -0.055, 0.055), Math.min(1, dt * 8));
+      eyeWorld.addScaledVector(right, this.headBobX).addScaledVector(forward, this.headBobZ);
       this.camera.position.copy(eyeWorld);
       const lookTarget = eyeWorld
         .clone()
