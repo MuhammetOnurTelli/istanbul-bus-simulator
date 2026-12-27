@@ -20,6 +20,7 @@ export class WindshieldRain {
   private width = 1280;
   private height = 720;
   private visible = false;
+  private prevSweep = 0;
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -62,7 +63,7 @@ export class WindshieldRain {
     };
   }
 
-  private isClearedByWiper(nx: number, ny: number, wiperAngle: number, bladeLenNorm: number): boolean {
+  private isClearedByWiper(nx: number, ny: number, fromAngle: number, toAngle: number, bladeLenNorm: number): boolean {
     // Twin pivots located at bottom of windshield matching BusModel.ts wipers
     for (const px of [0.28, 0.72]) {
       const py = 0.94;
@@ -71,7 +72,8 @@ export class WindshieldRain {
       const dist = Math.hypot(dx, dy);
       if (dist > 0.04 && dist < bladeLenNorm) {
         const dropAng = Math.atan2(dx, -dy);
-        if (Math.abs(dropAng - wiperAngle) < 0.14) return true;
+        // Test the whole arc travelled this frame, so fast sweeps leave no gaps
+        if (dropAng > Math.min(fromAngle, toAngle) - 0.05 && dropAng < Math.max(fromAngle, toAngle) + 0.05) return true;
       }
     }
     return false;
@@ -115,13 +117,9 @@ export class WindshieldRain {
         continue;
       }
 
-      if (wipersOn && this.isClearedByWiper(d.x, d.y, sweep, bladeLenNorm)) {
-        // Wiper physically clears droplet from swept arc!
-        d.alpha *= 0.08;
-        if (d.alpha < 0.04) {
-          this.drops[i] = this.spawnDrop(Math.random() * 0.25);
-          this.drops[i].alpha = 0.05;
-        }
+      if (wipersOn && this.isClearedByWiper(d.x, d.y, this.prevSweep, sweep, bladeLenNorm)) {
+        // Blade removes the drop; a fresh full-strength one lands somewhere on the glass
+        this.drops[i] = this.spawnDrop(Math.random());
         continue;
       }
 
@@ -150,6 +148,8 @@ export class WindshieldRain {
         ctx.fill();
       }
     }
+
+    this.prevSweep = sweep;
 
     // Subtle dry swept-arc trace tint while wipers run
     if (wipersOn) {

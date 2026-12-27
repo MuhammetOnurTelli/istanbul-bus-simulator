@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { BusState, Direction, GraphicsQuality, OBB2 } from '../types';
 import { type RoadNetwork, yawForward, yawRight } from '../world/RoadNetwork';
 import type { IstanbulFriction } from './IstanbulFriction';
@@ -109,6 +110,12 @@ export class TrafficManager {
         s = (s + 30) % Math.max(44, seg.length - 20);
       }
 
+      // Never spawn inside another vehicle
+      const span = Math.max(1, seg.length - 48);
+      for (let tries = 0; tries < 20 && !this.isSpotClear(seg.def.id, direction, s, lat, 10.4, -1); tries++) {
+        s = 24 + ((s - 24 + 17) % span);
+      }
+
       this.vehicles.push(this.createVehicle(kinds[i % kinds.length], seg.def.id, s, direction, laneIndex));
     }
   }
@@ -130,17 +137,23 @@ export class TrafficManager {
     };
     const sp = specs[kind];
 
-    const bodyMat = new THREE.MeshStandardMaterial({ color: sp.color, roughness: 0.38, metalness: 0.28 });
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+      color: sp.color,
+      roughness: 0.34,
+      metalness: 0.45,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+    });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3a, roughness: 0.14, metalness: 0.35 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, roughness: 0.9 });
 
     if (kind === 'car' || kind === 'taxi') {
-      const lower = new THREE.Mesh(new THREE.BoxGeometry(sp.w, 0.68, sp.l), bodyMat);
+      const lower = new THREE.Mesh(new RoundedBoxGeometry(sp.w, 0.68, sp.l, 3, 0.22), bodyMat);
       lower.position.y = 0.68;
       lower.castShadow = true;
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.86, 0.56, sp.l * 0.54), glassMat);
+      const cabin = new THREE.Mesh(new RoundedBoxGeometry(sp.w * 0.86, 0.56, sp.l * 0.54, 3, 0.2), glassMat);
       cabin.position.set(0, 1.24, -0.15);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.84, 0.12, sp.l * 0.48), bodyMat);
+      const roof = new THREE.Mesh(new RoundedBoxGeometry(sp.w * 0.84, 0.12, sp.l * 0.48, 2, 0.05), bodyMat);
       roof.position.set(0, 1.54, -0.15);
       g.add(lower, cabin, roof);
       if (kind === 'taxi') {
@@ -238,11 +251,24 @@ export class TrafficManager {
     };
   }
 
+  /** True when no vehicle occupies the stretch around this lane position. */
+  private isSpotClear(segmentId: string, direction: Direction, s: number, lat: number, length: number, selfId: number): boolean {
+    return !this.vehicles.some(
+      (o) =>
+        o.id !== selfId &&
+        o.segmentId === segmentId &&
+        o.direction === direction &&
+        Math.abs(o.lateralOffset - lat) < 2.2 &&
+        Math.abs(o.s - s) < (o.length + length) * 0.5 + 2,
+    );
+  }
+
   private laneClearForChange(v: AIVehicle, newLane: number): boolean {
     const newLat = this.network.getLaneCenterOffset(v.segmentId, v.direction, newLane);
     for (const other of this.vehicles) {
       if (other.id === v.id || other.segmentId !== v.segmentId || other.direction !== v.direction) continue;
-      if (Math.abs(other.lateralOffset - newLat) < 2.2) {
+      const otherTarget = this.network.getLaneCenterOffset(other.segmentId, other.direction, other.targetLaneIndex);
+      if (Math.abs(other.lateralOffset - newLat) < 2.2 || Math.abs(otherTarget - newLat) < 0.5) {
         const ds = Math.abs(other.s - v.s);
         if (ds < (other.length + v.length) * 0.5 + 5.5) return false;
       }
@@ -331,6 +357,24 @@ export class TrafficManager {
         }
       }
 
+      // Look across the junction so queues on the next segment are respected
+      const remaining = v.direction === 1 ? seg.length - v.s : v.s;
+      if (remaining < 34) {
+        for (const exit of this.network.getExits(v.segmentId, v.direction)) {
+          const length = this.network.getSegment(exit.segmentId).length;
+          for (const other of this.vehicles) {
+            if (other.id === v.id || other.segmentId !== exit.segmentId || other.direction !== exit.direction) continue;
+            if (other.laneIndex !== v.laneIndex) continue;
+            const fromEntry = exit.direction === 1 ? other.s : length - other.s;
+            const ds = remaining + fromEntry - (other.length + v.length) * 0.5;
+            if (ds < minGap) {
+              minGap = ds;
+              leadSpeed = other.speed;
+            }
+          }
+        }
+      }
+
       // 4) Player bus tractor + trailer collision avoidance & courtesy pull-out yield
       yawForward(v.yaw, this.tmpFwd);
       yawRight(v.yaw, this.tmpRight);
@@ -377,8 +421,15 @@ export class TrafficManager {
       v.s += v.speed * v.direction * dt;
       if ((v.direction === 1 && v.s >= seg.length) || (v.direction === -1 && v.s <= 0)) {
         const exits = this.network.getExits(v.segmentId, v.direction);
-        if (exits.length > 0) {
-          const exit = exits[Math.floor(Math.random() * exits.length)];
+        // Choose among exits with room; otherwise wait at the junction line
+        const open = exits.filter((e) => {
+          const length = this.network.getSegment(e.segmentId).length;
+          const lanes = Math.max(1, this.network.laneCount(e.segmentId, e.direction));
+          const lat = this.network.getLaneCenterOffset(e.segmentId, e.direction, Math.min(v.laneIndex, lanes - 1));
+          return this.isSpotClear(e.segmentId, e.direction, e.direction === 1 ? 2 : length - 2, lat, v.length, v.id);
+        });
+        if (open.length > 0) {
+          const exit = open[Math.floor(Math.random() * open.length)];
           const nextSeg = this.network.getSegment(exit.segmentId);
           v.segmentId = exit.segmentId;
           v.direction = exit.direction;
@@ -388,9 +439,16 @@ export class TrafficManager {
           v.targetLaneIndex = v.laneIndex;
           v.lateralOffset = this.network.getLaneCenterOffset(v.segmentId, v.direction, v.laneIndex);
         } else {
-          v.direction = (v.direction === 1 ? -1 : 1) as Direction;
-          v.s = THREE.MathUtils.clamp(v.s, 2, seg.length - 2);
-          v.lateralOffset = this.network.getLaneCenterOffset(v.segmentId, v.direction, v.laneIndex);
+          const back = (v.direction === 1 ? -1 : 1) as Direction;
+          const at = THREE.MathUtils.clamp(v.s, 2, seg.length - 2);
+          const lat = this.network.getLaneCenterOffset(v.segmentId, back, v.laneIndex);
+          if (exits.length === 0 && this.isSpotClear(v.segmentId, back, at, lat, v.length, v.id)) {
+            v.direction = back;
+            v.lateralOffset = lat;
+          } else {
+            v.speed = 0;
+          }
+          v.s = at;
         }
       }
 
@@ -399,11 +457,14 @@ export class TrafficManager {
         v.stuckTimer += dt;
         if (v.stuckTimer > 5.0) {
           stuck++;
-          if (v.stuckTimer > 6.8) {
-            v.s = THREE.MathUtils.clamp((v.s + 18 * v.direction + seg.length) % seg.length, 4, seg.length - 4);
-            v.speed = 4.2;
-            v.stuckTimer = 0;
-            v.targetLaneIndex = (v.targetLaneIndex + 1) % maxLanes;
+          // Queued vehicles wait their turn; only a long freeze counts as deadlock
+          if (v.stuckTimer > (minGap < 6 ? 20 : 6.8)) {
+            const ahead = THREE.MathUtils.clamp(v.s + 18 * v.direction, 4, seg.length - 4);
+            if (this.isSpotClear(v.segmentId, v.direction, ahead, v.lateralOffset, v.length, v.id)) {
+              v.s = ahead;
+              v.speed = 4.2;
+              v.stuckTimer = 0;
+            }
           }
         }
       } else {

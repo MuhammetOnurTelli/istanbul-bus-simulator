@@ -20,6 +20,12 @@ export class AudioEngine {
   private hornOsc1: OscillatorNode | null = null;
   private hornOsc2: OscillatorNode | null = null;
   private hornGain: GainNode | null = null;
+  private engineBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private voiceBus: GainNode | null = null;
+  private shotBus: GainNode | null = null;
+  private tireGain: GainNode | null = null;
+  private readonly levels = { engine: 1, sfx: 1, voice: 1 };
   private noiseBuffer: AudioBuffer | null = null;
 
   private initialized = false;
@@ -47,11 +53,29 @@ export class AudioEngine {
     this.compressor.threshold.value = -12;
     this.compressor.knee.value = 18;
     this.compressor.ratio.value = 8;
-    this.compressor.connect(ctx.destination);
+    // Soft ceiling after the compressor: linear up to 0.8, never reaches full scale
+    const ceiling = ctx.createWaveShaper();
+    ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => {
+      const x = i / 1024 - 1;
+      const a = Math.abs(x);
+      return a < 0.8 ? x : Math.sign(x) * (0.8 + 0.19 * Math.tanh((a - 0.8) / 0.19));
+    });
+    this.compressor.connect(ceiling);
+    ceiling.connect(ctx.destination);
 
     this.masterGain = ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.volume;
     this.masterGain.connect(this.compressor);
+    const bus = (level: number, to: AudioNode) => {
+      const g = ctx.createGain();
+      g.gain.value = level;
+      g.connect(to);
+      return g;
+    };
+    this.engineBus = bus(this.levels.engine, this.masterGain);
+    this.sfxBus = bus(this.levels.sfx, this.masterGain);
+    this.voiceBus = bus(this.levels.voice, this.masterGain);
+    this.shotBus = bus(1, this.sfxBus);
 
     const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -64,7 +88,7 @@ export class AudioEngine {
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0.0;
     this.engineFilter.connect(this.engineGain);
-    this.engineGain.connect(this.masterGain);
+    this.engineGain.connect(this.engineBus!);
 
     this.engineOsc1 = ctx.createOscillator();
     this.engineOsc1.type = 'sawtooth';
@@ -83,7 +107,7 @@ export class AudioEngine {
     this.turboGain = ctx.createGain();
     this.turboGain.gain.value = 0;
     this.turboOsc.connect(this.turboGain);
-    this.turboGain.connect(this.masterGain);
+    this.turboGain.connect(this.engineBus!);
     this.turboOsc.start();
 
     const rainSrc = ctx.createBufferSource();
@@ -97,12 +121,12 @@ export class AudioEngine {
     this.rainGain.gain.value = 0;
     rainSrc.connect(rainFilter);
     rainFilter.connect(this.rainGain);
-    this.rainGain.connect(this.masterGain);
+    this.rainGain.connect(this.sfxBus!);
     rainSrc.start();
 
     this.hornGain = ctx.createGain();
     this.hornGain.gain.value = 0;
-    this.hornGain.connect(this.masterGain);
+    this.hornGain.connect(this.sfxBus!);
     this.hornOsc1 = ctx.createOscillator();
     this.hornOsc1.type = 'sawtooth';
     this.hornOsc1.frequency.value = 185;
@@ -115,6 +139,18 @@ export class AudioEngine {
     this.hornOsc1.connect(hornFilter);
     this.hornOsc2.connect(hornFilter);
     hornFilter.connect(this.hornGain);
+    // Tyre roar: looped noise whose level follows road speed
+    const tireSrc = ctx.createBufferSource();
+    tireSrc.buffer = this.noiseBuffer;
+    tireSrc.loop = true;
+    const tireFilter = ctx.createBiquadFilter();
+    tireFilter.type = 'lowpass';
+    tireFilter.frequency.value = 420;
+    this.tireGain = ctx.createGain();
+    this.tireGain.gain.value = 0;
+    tireSrc.connect(tireFilter).connect(this.tireGain).connect(this.sfxBus);
+    tireSrc.start();
+
     this.hornOsc1.start();
     this.hornOsc2.start();
 
@@ -137,11 +173,25 @@ export class AudioEngine {
     this.hornGain?.gain.setTargetAtTime(0, now, 0.02);
     this.lastBlinkStep = -1;
     this.lastWiperHalf = -1;
+    // Drop every scheduled chime and hiss from the previous shift
+    this.shotBus?.disconnect();
+    this.shotBus = this.ctx.createGain();
+    this.shotBus.connect(this.sfxBus!);
+    for (const g of [this.engineGain, this.turboGain, this.rainGain, this.tireGain]) {
+      g?.gain.cancelScheduledValues(now);
+      g?.gain.setValueAtTime(0, now);
+    }
   }
 
   setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.masterGain && !this.muted) this.masterGain.gain.value = this.volume;
+  }
+
+  setChannelVolume(channel: 'engine' | 'sfx' | 'voice', v: number): void {
+    this.levels[channel] = Math.max(0, Math.min(1, v));
+    const node = { engine: this.engineBus, sfx: this.sfxBus, voice: this.voiceBus }[channel];
+    if (node && this.ctx) node.gain.setTargetAtTime(this.levels[channel], this.ctx.currentTime, 0.02);
   }
 
   setMuted(m: boolean): void {
@@ -163,8 +213,11 @@ export class AudioEngine {
       this.turboGain?.gain.setTargetAtTime(0, now, 0.1);
       this.rainGain?.gain.setTargetAtTime(0, now, 0.1);
       this.hornGain?.gain.setTargetAtTime(0, now, 0.05);
+      this.tireGain?.gain.setTargetAtTime(0, now, 0.1);
       return;
     }
+
+    this.tireGain?.gain.setTargetAtTime(Math.min(0.07, Math.abs(bus.speed) * 0.0045), now, 0.15);
 
     const rpmRatio = (bus.rpm - 650) / 1700;
     const baseFreq = 36 + rpmRatio * 68;
@@ -225,7 +278,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.055, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.shotBus!);
       osc.start(t);
       osc.stop(t + 0.12);
     }
@@ -246,13 +299,14 @@ export class AudioEngine {
       g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.14);
       osc.connect(f);
       f.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.shotBus!);
       osc.start(now + offset);
       osc.stop(now + offset + 0.15);
     }
   }
 
   announceStop(text: string, arriving: boolean): void {
+    if (this.muted) return;
     if (!this.announcementsEnabled || this.muted) return;
     this.playAnnouncementChime();
     if (!('speechSynthesis' in window)) return;
@@ -261,7 +315,7 @@ export class AudioEngine {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'tr-TR';
       utter.rate = arriving ? 0.96 : 1.0;
-      utter.volume = Math.min(1, this.volume);
+      utter.volume = Math.min(1, this.volume * this.levels.voice);
       const voices = window.speechSynthesis.getVoices();
       const trVoice = voices.find((v) => v.lang.toLowerCase().startsWith('tr'));
       if (trVoice) utter.voice = trVoice;
@@ -282,7 +336,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.05, now + offset);
       g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.35);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.voiceBus!);
       osc.start(now + offset);
       osc.stop(now + offset + 0.36);
     }
@@ -299,7 +353,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(Math.min(0.22, 0.06 + speedMs * 0.015), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.shotBus!);
     osc.start(now);
     osc.stop(now + 0.24);
   }
@@ -316,7 +370,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.06, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.shotBus!);
     osc.start(now);
     osc.stop(now + 0.3);
   }
@@ -333,7 +387,7 @@ export class AudioEngine {
       g.gain.setValueAtTime(0.06, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.shotBus!);
       osc.start(t);
       osc.stop(t + 0.24);
     }
@@ -349,7 +403,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.06, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.shotBus!);
     osc.start(now);
     osc.stop(now + 0.13);
   }
@@ -364,7 +418,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0.032, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.shotBus!);
     osc.start(now);
     osc.stop(now + 0.03);
   }
@@ -384,7 +438,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
     osc.connect(f);
     f.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.shotBus!);
     osc.start(now);
     osc.stop(now + 1.9);
   }
@@ -402,7 +456,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + duration);
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.shotBus!);
     src.start(now);
     src.stop(now + duration + 0.02);
   }

@@ -21,6 +21,7 @@ export interface AsphaltTextureSet {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
+  aoMap: THREE.CanvasTexture;
 }
 
 export interface FacadeTextureSet {
@@ -52,6 +53,87 @@ function heightToNormal(src: HTMLCanvasElement, strength: number): HTMLCanvasEle
   }
   ctx.putImageData(img, 0, 0);
   return out;
+}
+
+/** Darkens recesses (values below mid grey) for an ambient occlusion map. */
+function heightToAO(src: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d')!;
+  const img = src.getContext('2d')!.getImageData(0, 0, src.width, src.height);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 255 - Math.max(0, 128 - img.data[i]) * 1.6;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+  }
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
+export interface StoneMaps {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  aoMap: THREE.CanvasTexture;
+}
+
+/** Speckled stone with recessed joints every \`joint\` pixels. */
+export function createStoneMaps(base: number, joint: number): StoneMaps {
+  const size = 256;
+  const make = () => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    return [c, c.getContext('2d')!] as const;
+  };
+  const [albedo, a] = make();
+  const [height, h] = make();
+  const [rough, r] = make();
+  a.fillStyle = `rgb(${base},${base - 3},${base - 8})`;
+  h.fillStyle = '#808080';
+  r.fillStyle = '#e8e8e8';
+  for (const g of [a, h, r]) g.fillRect(0, 0, size, size);
+  for (let i = 0; i < 9000; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const v = Math.floor(base - 40 + Math.random() * 80);
+    a.fillStyle = `rgba(${v},${v},${v},0.45)`;
+    a.fillRect(x, y, 2, 2);
+    h.fillStyle = v > base ? '#8c8c8c' : '#747474';
+    h.fillRect(x, y, 2, 2);
+  }
+  a.fillStyle = 'rgba(40,38,34,0.6)';
+  h.fillStyle = '#303030';
+  for (let p = 0; p < size; p += joint) {
+    for (const g of [a, h]) {
+      g.fillRect(p, 0, 2, size);
+      g.fillRect(0, p, size, 2);
+    }
+  }
+  const tex = (c: HTMLCanvasElement, srgb = false) => {
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  return { map: tex(albedo, true), normalMap: tex(heightToNormal(height, 2), false), roughnessMap: tex(rough), aoMap: tex(heightToAO(height)) };
+}
+
+/** Mostly white paint with scuffed patches, multiplied over the marking colour. */
+export function createWornPaintTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = `rgba(70,70,72,${0.15 + Math.random() * 0.4})`;
+    g.fillRect(2 + Math.random() * 124, 2 + Math.random() * 124, 1 + Math.random() * 4, 1 + Math.random() * 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 export class ProceduralTextures {
@@ -222,6 +304,24 @@ export class ProceduralTextures {
     }
     ctx.stroke();
 
+    // Tar-sealed cracks: dark, recessed and glossier than the aggregate
+    for (let c = 0; c < 6; c++) {
+      let x = rng() * size;
+      let y = rng() * size;
+      const path = new Path2D();
+      path.moveTo(x, y);
+      for (let step = 0; step < 9; step++) {
+        x += (rng() - 0.5) * 34;
+        y += 8 + rng() * 16;
+        path.lineTo(x, y);
+      }
+      for (const [g, color, width] of [[ctx, 'rgba(12,13,15,0.7)', 2.2], [rCtx, '#6a6a6a', 3], [bCtx, '#303030', 2.5]] as const) {
+        g.strokeStyle = color;
+        g.lineWidth = width;
+        g.stroke(path);
+      }
+    }
+
     const makeTex = (canvas: HTMLCanvasElement, srgb: boolean): THREE.CanvasTexture => {
       const t = new THREE.CanvasTexture(canvas);
       t.wrapS = THREE.RepeatWrapping;
@@ -235,6 +335,7 @@ export class ProceduralTextures {
       map: makeTex(cMap, true),
       roughnessMap: makeTex(cRough, false),
       normalMap: makeTex(heightToNormal(cBump, 2.2), false),
+      aoMap: makeTex(heightToAO(cBump), false),
     };
   }
 
@@ -469,6 +570,7 @@ export class ProceduralTextures {
   dispose(): void {
     this.asphalt.map.dispose();
     this.asphalt.roughnessMap.dispose();
+    this.asphalt.aoMap.dispose();
     this.asphalt.normalMap.dispose();
     this.sidewalk.dispose();
     this.waterBump.dispose();
@@ -568,31 +670,35 @@ export function createFleetDecalTexture(fleetNo: string, isRed: boolean): THREE.
 }
 
 export function createLedMatrixTexture(code: string, destination: string): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(512, 96);
-  ctx.fillStyle = '#090a0c';
-  ctx.fillRect(0, 0, 512, 96);
+  const cols = 160;
+  const rows = 30;
+  const pitch = 4;
 
-  ctx.fillStyle = '#1b1d20';
-  for (let y = 8; y < 92; y += 8) {
-    for (let x = 8; x < 508; x += 8) {
-      ctx.fillRect(x, y, 2, 2);
+  // Draw the message at LED resolution, then light one round diode per covered cell
+  const [mask, m] = makeCanvas(cols, rows);
+  m.fillStyle = '#fff';
+  m.textBaseline = 'middle';
+  m.font = 'bold 19px "IBM Plex Mono", monospace';
+  m.fillText(code, 3, 16, 36);
+  m.font = 'bold 15px "IBM Plex Mono", monospace';
+  m.fillText(destination.toLocaleUpperCase('tr-TR'), 45, 16, cols - 48);
+  const lit = m.getImageData(0, 0, mask.width, mask.height).data;
+
+  const [c, ctx] = makeCanvas(cols * pitch, rows * pitch);
+  ctx.fillStyle = '#060708';
+  ctx.fillRect(0, 0, c.width, c.height);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const on = lit[(y * cols + x) * 4 + 3] > 100;
+      ctx.fillStyle = on ? '#ffac26' : '#17140f';
+      ctx.beginPath();
+      ctx.arc(x * pitch + 2, y * pitch + 2, on ? 1.8 : 1.1, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
-  ctx.fillStyle = '#ff9f1c';
-  ctx.fillRect(10, 10, 122, 76);
-  ctx.fillStyle = '#0c0d10';
-  ctx.font = 'bold 48px "IBM Plex Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(code, 71, 50);
-
-  ctx.fillStyle = '#ffae2b';
-  ctx.font = 'bold 34px "IBM Plex Mono", monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText(destination.toUpperCase().slice(0, 17), 148, 51);
-
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
   return t;
 }

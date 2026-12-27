@@ -8,6 +8,9 @@ interface Pedestrian {
   basePos: THREE.Vector3;
   phase: number;
   isStroller: boolean;
+  state?: 'waiting' | 'boarding' | 'riding' | 'alighting' | 'gone';
+  boardedVisit?: number;
+  slot?: number;
   segmentId?: string;
   s?: number;
   dir?: 1 | -1;
@@ -22,6 +25,11 @@ export class PedestrianManager {
   private readonly tmpFwd = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
   private readonly tmpDoor = new THREE.Vector3();
+  private readonly tmpTarget = new THREE.Vector3();
+  private readonly lastBusPos = new THREE.Vector3();
+  private doorsWereOpen = false;
+  private visit = 0;
+  private boardTimer = 0;
 
   constructor(private readonly network: RoadNetwork) {
     const bodyGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.92, 6);
@@ -89,6 +97,33 @@ export class PedestrianManager {
     }
   }
 
+  /** Moves at walking pace and reports arrival. */
+  private walk(pos: THREE.Vector3, target: THREE.Vector3, dt: number): boolean {
+    const dist = pos.distanceTo(target);
+    if (dist < 0.15) return true;
+    pos.lerp(target, Math.min(1, (1.7 * dt) / dist));
+    return false;
+  }
+
+  private freeSlot(): number {
+    const used = new Set(this.pedestrians.filter((p) => p.state === 'riding').map((p) => p.slot));
+    let slot = 0;
+    while (used.has(slot)) slot++;
+    return slot;
+  }
+
+  /** Sends every passenger back to their shelter (new shift, route or variant). */
+  reset(): void {
+    this.doorsWereOpen = false;
+    this.boardTimer = 0;
+    for (const p of this.pedestrians) {
+      if (p.isStroller) continue;
+      p.state = 'waiting';
+      p.mesh.visible = true;
+      p.mesh.position.copy(p.basePos);
+    }
+  }
+
   get count(): number {
     return this.pedestrians.length;
   }
@@ -101,6 +136,22 @@ export class PedestrianManager {
     yawRight(bus.yaw, this.tmpRight);
     this.tmpDoor.copy(bus.position).addScaledVector(this.tmpRight, 1.35).addScaledVector(this.tmpFwd, 4.0);
     this.tmpMidDoor.copy(bus.position).addScaledVector(this.tmpRight, 1.45).addScaledVector(this.tmpFwd, 0.2);
+
+    // A jump means restart or route change: everyone returns to their shelter
+    if (this.lastBusPos.distanceTo(bus.position) > 20) {
+      for (const p of this.pedestrians) {
+        if (p.isStroller) continue;
+        p.state = 'waiting';
+        p.mesh.visible = true;
+        p.mesh.position.copy(p.basePos);
+      }
+    }
+    this.lastBusPos.copy(bus.position);
+    const open = bus.doorsOpen && Math.abs(bus.speed) < 0.8;
+    if (open && !this.doorsWereOpen) this.visit++;
+    this.doorsWereOpen = open;
+    this.boardTimer = Math.max(0, this.boardTimer - dt);
+    let inLine = 0;
 
     for (const p of this.pedestrians) {
       if (p.isStroller && p.segmentId && p.s !== undefined && p.dir && p.lat !== undefined) {
@@ -116,17 +167,56 @@ export class PedestrianManager {
         );
         p.mesh.rotation.z = Math.sin(elapsed * 5.2 + p.phase) * 0.04;
       } else {
-        const distToDoor = p.basePos.distanceTo(this.tmpDoor);
-        if (bus.doorsOpen && Math.abs(bus.speed) < 0.8 && distToDoor < 11.5) {
-          // Alternate boarding toward front door & subtle alighting sway near mid door
-          const target = Math.floor(p.phase) % 3 === 0 ? this.tmpMidDoor : this.tmpDoor;
-          p.mesh.position.lerp(target, Math.min(1, dt * 1.4));
-          p.mesh.position.y = p.basePos.y + Math.abs(Math.sin(elapsed * 6 + p.phase)) * 0.055;
-          p.mesh.rotation.z = Math.sin(elapsed * 6 + p.phase) * 0.05;
-        } else {
-          p.mesh.position.lerp(p.basePos, Math.min(1, dt * 2.0));
-          p.mesh.position.y = p.basePos.y + Math.sin(elapsed * 1.8 + p.phase) * 0.02;
-          p.mesh.rotation.z = 0;
+        const state = p.state ?? 'waiting';
+        const pos = p.mesh.position;
+        p.mesh.rotation.set(0, 0, 0);
+        if (state === 'waiting') {
+          p.mesh.visible = true;
+          if (open && p.basePos.distanceTo(this.tmpDoor) < 14) {
+            // Line up at the kerb, then step aboard one at a time
+            this.tmpTarget.copy(this.tmpDoor).addScaledVector(this.tmpRight, 0.7 + inLine * 0.55);
+            this.tmpTarget.y = p.basePos.y;
+            this.walk(pos, this.tmpTarget, dt);
+            if (inLine === 0 && this.boardTimer === 0 && pos.distanceTo(this.tmpTarget) < 0.2) {
+              p.state = 'boarding';
+              this.boardTimer = 0.8;
+            }
+            inLine++;
+          } else {
+            this.walk(pos, p.basePos, dt);
+          }
+        } else if (state === 'boarding') {
+          if (!open) p.state = 'waiting';
+          else if (this.walk(pos, this.tmpDoor, dt)) {
+            p.state = 'riding';
+            p.boardedVisit = this.visit;
+            p.slot = this.freeSlot();
+          }
+        } else if (state === 'riding') {
+          const slot = p.slot ?? 0;
+          const seated = slot < 12;
+          // Seats along both walls, then standing passengers holding the rails
+          const x = seated ? (slot % 2 ? 0.8 : -0.8) : slot % 2 ? 0.25 : -0.25;
+          const z = seated ? 1.8 - Math.floor(slot / 2) * 1.0 : 1.2 - (slot - 12) * 0.7;
+          const sway = seated ? 0.3 : 1;
+          pos
+            .copy(bus.position)
+            .addScaledVector(this.tmpRight, x + bus.cabinSwayX * sway * 0.5)
+            .addScaledVector(this.tmpFwd, z + bus.cabinSwayZ * sway);
+          pos.y += seated ? -0.02 : 0.28;
+          if (open && this.visit > (p.boardedVisit ?? 0) && (slot + this.visit) % 2 === 0) {
+            p.state = 'alighting';
+            pos.copy(this.tmpMidDoor);
+          }
+        } else if (state === 'alighting') {
+          this.tmpTarget.copy(this.tmpMidDoor).addScaledVector(this.tmpRight, 3);
+          if (this.walk(pos, this.tmpTarget, dt)) {
+            p.state = 'gone';
+            p.mesh.visible = false;
+          }
+        } else if (p.basePos.distanceTo(bus.position) > 60) {
+          p.state = 'waiting';
+          pos.copy(p.basePos);
         }
       }
     }

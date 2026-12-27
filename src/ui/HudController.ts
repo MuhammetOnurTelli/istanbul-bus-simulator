@@ -33,6 +33,7 @@ export interface HudCallbacks {
   onCockpitFovChange: (fov: number) => void;
   onQualityChange: (q: GraphicsQuality) => void;
   onVolumeChange: (v: number) => void;
+  onChannelVolume: (channel: 'engine' | 'sfx' | 'voice', v: number) => void;
   onMuteToggle: (m: boolean) => void;
   onAnnouncementsToggle: (enabled: boolean) => void;
   onDebugToggle: () => void;
@@ -344,8 +345,14 @@ export class HudController {
           </select>
         </div>
         <div class="drawer-group">
-          <label>Audio Volume</label>
+          <label>Master Volume</label>
           <input class="drawer-range" id="rng-vol" type="range" min="0" max="1" step="0.05" value="0.65" />
+          <label>Engine Volume</label>
+          <input class="drawer-range" data-channel="engine" type="range" min="0" max="1" step="0.05" value="1" />
+          <label>Effects Volume</label>
+          <input class="drawer-range" data-channel="sfx" type="range" min="0" max="1" step="0.05" value="1" />
+          <label>Announcement Volume</label>
+          <input class="drawer-range" data-channel="voice" type="range" min="0" max="1" step="0.05" value="1" />
           <button class="tool-btn" id="btn-mute">Mute Audio: OFF</button>
           <button class="tool-btn" id="btn-announce">Stop Announcements: ON</button>
         </div>
@@ -573,6 +580,11 @@ export class HudController {
       const fov = parseInt((e.target as HTMLInputElement).value, 10);
       (this.root.querySelector('#fov-val') as HTMLElement).textContent = `${fov}°`;
       this.callbacks.onCockpitFovChange(fov);
+    });
+    this.root.querySelectorAll<HTMLInputElement>('[data-channel]').forEach((el) => {
+      el.addEventListener('input', () => {
+        this.callbacks.onChannelVolume(el.dataset.channel as 'engine' | 'sfx' | 'voice', parseFloat(el.value));
+      });
     });
     this.root.querySelector('#rng-vol')!.addEventListener('input', (e) => {
       this.callbacks.onVolumeChange(parseFloat((e.target as HTMLInputElement).value));

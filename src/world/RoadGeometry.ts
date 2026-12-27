@@ -1,3 +1,4 @@
+import { createStoneMaps, createWornPaintTexture } from './ProceduralTextures';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BUS_STOPS, TRAFFIC_LIGHTS } from '../sim/RouteDefinitions';
@@ -167,6 +168,7 @@ export class RoadGeometry {
       map: textures.asphalt.map,
       roughnessMap: textures.asphalt.roughnessMap,
       normalMap: textures.asphalt.normalMap,
+      aoMap: textures.asphalt.aoMap,
       normalScale: new THREE.Vector2(0.6, 0.6),
       roughness: 0.88,
       metalness: 0.06,
@@ -175,15 +177,19 @@ export class RoadGeometry {
       polygonOffsetUnits: 1,
     });
 
+    const paving = createStoneMaps(146, 32);
+    const granite = createStoneMaps(150, 128);
+    const wornPaint = createWornPaintTexture();
+
     this.sidewalkMat = new THREE.MeshStandardMaterial({
-      map: textures.sidewalk,
+      ...paving,
       roughness: 0.9,
       metalness: 0.02,
       side: THREE.DoubleSide,
     });
 
     this.curbMat = new THREE.MeshStandardMaterial({
-      color: 0x8f8a82,
+      ...granite,
       roughness: 0.84,
       metalness: 0.05,
       side: THREE.DoubleSide,
@@ -191,6 +197,7 @@ export class RoadGeometry {
 
     this.whiteMarkingMat = new THREE.MeshStandardMaterial({
       color: 0xedece6,
+      map: wornPaint,
       roughness: 0.65,
       metalness: 0.04,
       side: THREE.DoubleSide,
@@ -201,6 +208,7 @@ export class RoadGeometry {
 
     this.yellowMarkingMat = new THREE.MeshStandardMaterial({
       color: 0xf0b918,
+      map: wornPaint,
       roughness: 0.6,
       metalness: 0.05,
       side: THREE.DoubleSide,

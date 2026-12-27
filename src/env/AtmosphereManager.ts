@@ -83,7 +83,7 @@ export const WEATHER_PRESETS: Record<WeatherPreset, AtmosphereConfig> = {
     exposure: 1.2,
     waterColor: 0x0c2133,
     waterRoughness: 0.06,
-    asphaltRoughness: 0.2,
+    asphaltRoughness: 0.42, // puddles stay glossy, dry asphalt keeps contrast
     asphaltMetalness: 0.12,
     nightFactor: 1.0,
     rainActive: true,

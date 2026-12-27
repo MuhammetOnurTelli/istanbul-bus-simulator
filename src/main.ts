@@ -164,6 +164,7 @@ class IstanbulBusApp {
       onCockpitFovChange: (fov) => this.cameraCtrl.setCockpitFov(fov),
       onQualityChange: (q) => this.setQuality(q),
       onVolumeChange: (v) => this.audio.setVolume(v),
+      onChannelVolume: (c, v) => this.audio.setChannelVolume(c, v),
       onMuteToggle: (m) => this.audio.setMuted(m),
       onAnnouncementsToggle: (en) => this.audio.setAnnouncementsEnabled(en),
       onDebugToggle: () => this.debugOverlay.toggle(),
@@ -198,6 +199,7 @@ class IstanbulBusApp {
 
   private placeBusAtRoute(routeId: RouteId): void {
     const r = ROUTES[routeId];
+    this.pedestrians?.reset();
     this.physics.placeOnRoad(r.segments[0], r.startS, getRouteDirection(r, 0));
     this.busModel.setRouteDisplay(r.code, r.destination);
   }
