@@ -1,0 +1,412 @@
+import * as THREE from 'three';
+import type { BusStopDef, DistrictType } from '../types';
+
+function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return [c, c.getContext('2d')!];
+}
+
+function seededRandom(seed: number): () => number {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+export interface AsphaltTextureSet {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+}
+
+export interface FacadeTextureSet {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+}
+
+export class ProceduralTextures {
+  readonly asphalt: AsphaltTextureSet;
+  readonly sidewalk: THREE.CanvasTexture;
+  readonly waterBump: THREE.CanvasTexture;
+  readonly facades: Record<'historic' | 'waterfront' | 'urban' | 'modern' | 'asian', FacadeTextureSet>;
+  private readonly stopBoardCache = new Map<string, THREE.CanvasTexture>();
+  private readonly gantrySignCache = new Map<string, THREE.CanvasTexture>();
+
+  constructor() {
+    this.asphalt = this.createAsphaltTextures();
+    this.sidewalk = this.createSidewalkTexture();
+    this.waterBump = this.createWaterBumpTexture();
+    this.facades = {
+      historic: this.createFacadeTexture('historic', 101),
+      waterfront: this.createFacadeTexture('waterfront', 202),
+      urban: this.createFacadeTexture('urban', 303),
+      modern: this.createFacadeTexture('modern', 404),
+      asian: this.createFacadeTexture('asian', 505),
+    };
+  }
+
+  private createAsphaltTextures(): AsphaltTextureSet {
+    const size = 512;
+    const [cMap, ctx] = makeCanvas(size, size);
+    const [cRough, rCtx] = makeCanvas(size, size);
+    const [cBump, bCtx] = makeCanvas(size, size);
+    const rng = seededRandom(42);
+
+    ctx.fillStyle = '#363c44';
+    ctx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = '#dcdcdc';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, size, size);
+
+    // Subtle longitudinal tire tracks (slightly darker and smoother — catches wet rain glints)
+    for (const tx of [128, 384]) {
+      const grad = ctx.createLinearGradient(tx - 68, 0, tx + 68, 0);
+      grad.addColorStop(0, 'rgba(18,22,26,0)');
+      grad.addColorStop(0.5, 'rgba(18,22,26,0.24)');
+      grad.addColorStop(1, 'rgba(18,22,26,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(tx - 68, 0, 136, size);
+
+      const rGrad = rCtx.createLinearGradient(tx - 68, 0, tx + 68, 0);
+      rGrad.addColorStop(0, 'rgba(110,110,110,0)');
+      rGrad.addColorStop(0.5, 'rgba(92,92,92,0.52)');
+      rGrad.addColorStop(1, 'rgba(110,110,110,0)');
+      rCtx.fillStyle = rGrad;
+      rCtx.fillRect(tx - 68, 0, 136, size);
+    }
+
+    // Fine stone aggregate + roughness variation
+    for (let i = 0; i < 20000; i++) {
+      const x = Math.floor(rng() * size);
+      const y = Math.floor(rng() * size);
+      const v = 38 + Math.floor(rng() * 40);
+      const alpha = 0.25 + rng() * 0.35;
+      ctx.fillStyle = `rgba(${v},${v + 2},${v + 5},${alpha})`;
+      const s = rng() > 0.85 ? 2 : 1;
+      ctx.fillRect(x, y, s, s);
+
+      const bv = 86 + Math.floor(rng() * 88);
+      bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      bCtx.fillRect(x, y, s, s);
+
+      if (i % 5 === 0) {
+        const rv = 175 + Math.floor(rng() * 72);
+        rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.4)`;
+        rCtx.fillRect(x, y, 2, 2);
+      }
+    }
+
+    // Subtle puddle patches (smoother roughness in Night Rain!)
+    for (let p = 0; p < 5; p++) {
+      const px = rng() * size;
+      const py = rng() * size;
+      const pr = 34 + rng() * 58;
+      const pGrad = rCtx.createRadialGradient(px, py, 4, px, py, pr);
+      pGrad.addColorStop(0, 'rgba(38,38,38,0.65)');
+      pGrad.addColorStop(1, 'rgba(38,38,38,0)');
+      rCtx.fillStyle = pGrad;
+      rCtx.beginPath();
+      rCtx.arc(px, py, pr, 0, Math.PI * 2);
+      rCtx.fill();
+    }
+
+    // Patched bitumen crack line
+    ctx.strokeStyle = 'rgba(18,20,24,0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 178);
+    for (let x = 24; x <= size; x += 24) {
+      ctx.lineTo(x, 178 + (rng() - 0.5) * 18);
+    }
+    ctx.stroke();
+
+    const makeTex = (canvas: HTMLCanvasElement, srgb: boolean): THREE.CanvasTexture => {
+      const t = new THREE.CanvasTexture(canvas);
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 8;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+
+    return {
+      map: makeTex(cMap, true),
+      roughnessMap: makeTex(cRough, false),
+      bumpMap: makeTex(cBump, false),
+    };
+  }
+
+  private createSidewalkTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const [c, ctx] = makeCanvas(size, size);
+    const rng = seededRandom(77);
+    ctx.fillStyle = '#8b867e';
+    ctx.fillRect(0, 0, size, size);
+    const tile = 32;
+    for (let y = 0; y < size; y += tile) {
+      for (let x = 0; x < size; x += tile) {
+        const shade = 152 + Math.floor((rng() - 0.5) * 24);
+        ctx.fillStyle = `rgb(${shade},${shade - 4},${shade - 10})`;
+        ctx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
+        // Subtle tactile paving groove highlight
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(x + 2, y + 2, tile - 4, 2);
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+
+  private createWaterBumpTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const [c, ctx] = makeCanvas(size, size);
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = (x / size) * Math.PI * 2;
+        const v = (y / size) * Math.PI * 2;
+        const w =
+          Math.sin(u * 4 + v * 2) * 0.34 +
+          Math.sin(u * 9 - v * 6) * 0.25 +
+          Math.cos(u * 3 + v * 11) * 0.22 +
+          Math.sin(u * 15 + v * 13) * 0.19;
+        const val = Math.floor(128 + w * 96);
+        const i = (y * size + x) * 4;
+        img.data[i] = val;
+        img.data[i + 1] = val;
+        img.data[i + 2] = val;
+        img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(36, 36);
+    return t;
+  }
+
+  private createFacadeTexture(
+    kind: 'historic' | 'waterfront' | 'urban' | 'modern' | 'asian',
+    seed: number,
+  ): FacadeTextureSet {
+    const w = 256;
+    const h = 512;
+    const [c, ctx] = makeCanvas(w, h);
+    const [e, eCtx] = makeCanvas(w, h);
+    const rng = seededRandom(seed);
+
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(0, 0, w, h);
+
+    const palettes: Record<typeof kind, { wall: string; trim: string; glass: string; shop: string; litProb: number }> = {
+      historic: { wall: '#d6c1a2', trim: '#8a725c', glass: '#25323d', shop: '#4d3b2c', litProb: 0.45 },
+      waterfront: { wall: '#e5dfd3', trim: '#989083', glass: '#2a4152', shop: '#3e4750', litProb: 0.5 },
+      urban: { wall: '#cec8be', trim: '#78746d', glass: '#263746', shop: '#3d3935', litProb: 0.48 },
+      modern: { wall: '#2e4154', trim: '#6f879e', glass: '#4b7699', shop: '#1b2834', litProb: 0.62 },
+      asian: { wall: '#e0d5c3', trim: '#8b8074', glass: '#2b3e4c', shop: '#443e38', litProb: 0.42 },
+    };
+
+    const p = palettes[kind];
+    ctx.fillStyle = p.wall;
+    ctx.fillRect(0, 0, w, h);
+
+    const floors = kind === 'modern' ? 12 : 7;
+    const cols = kind === 'modern' ? 6 : 4;
+    const floorH = h / floors;
+    const colW = w / cols;
+
+    // Ground storefront band
+    ctx.fillStyle = p.shop;
+    ctx.fillRect(0, h - floorH, w, floorH);
+
+    for (let f = 0; f < floors; f++) {
+      const y = f * floorH;
+      ctx.fillStyle = p.trim;
+      ctx.fillRect(0, y, w, kind === 'modern' ? 2 : 4);
+
+      if (f === floors - 1) {
+        for (let col = 0; col < cols; col++) {
+          const x = col * colW + 6;
+          ctx.fillStyle = '#2d3f4d';
+          ctx.fillRect(x, y + 10, colW - 12, floorH - 14);
+          if (rng() < 0.72) {
+            eCtx.fillStyle = '#ffcb74';
+            eCtx.fillRect(x + 2, y + 12, colW - 16, floorH - 18);
+          }
+        }
+        continue;
+      }
+
+      for (let col = 0; col < cols; col++) {
+        const wx = col * colW + (kind === 'modern' ? 4 : 11);
+        const ww = colW - (kind === 'modern' ? 8 : 22);
+        const wy = y + (kind === 'modern' ? 6 : 12);
+        const wh = floorH - (kind === 'modern' ? 10 : 20);
+
+        if (kind !== 'modern') {
+          ctx.fillStyle = p.trim;
+          ctx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+        }
+        ctx.fillStyle = p.glass;
+        ctx.fillRect(wx, wy, ww, wh);
+        // Subtle window mullion & sky sheen
+        ctx.fillStyle = 'rgba(185,220,248,0.18)';
+        ctx.fillRect(wx + 2, wy + 2, ww * 0.38, wh - 4);
+        if (kind !== 'modern') {
+          ctx.fillStyle = 'rgba(20,26,32,0.45)';
+          ctx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
+        }
+
+        if (rng() < p.litProb) {
+          const warm = rng();
+          eCtx.fillStyle =
+            kind === 'modern'
+              ? warm > 0.45 ? '#c7e3ff' : '#ffe0a3'
+              : warm > 0.25 ? '#ffd082' : '#fff0c8';
+          eCtx.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
+        }
+      }
+    }
+
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.anisotropy = 4;
+
+    const emissiveMap = new THREE.CanvasTexture(e);
+    emissiveMap.colorSpace = THREE.SRGBColorSpace;
+    emissiveMap.wrapS = THREE.RepeatWrapping;
+    emissiveMap.wrapT = THREE.RepeatWrapping;
+
+    return { map, emissiveMap };
+  }
+
+  getStopBoardTexture(stop: BusStopDef): THREE.CanvasTexture {
+    const cached = this.stopBoardCache.get(stop.id);
+    if (cached) return cached;
+
+    const [c, ctx] = makeCanvas(512, 256);
+    ctx.fillStyle = '#141f2b';
+    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillStyle = '#d62839';
+    ctx.fillRect(0, 0, 512, 56);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px "Space Grotesk", sans-serif';
+    ctx.fillText('D', 24, 40);
+    ctx.font = 'bold 26px "Space Grotesk", sans-serif';
+    ctx.fillText(stop.name.toUpperCase(), 66, 38);
+
+    ctx.fillStyle = '#9aa8b8';
+    ctx.font = '600 18px "IBM Plex Mono", monospace';
+    ctx.fillText(`${stop.districtLabel.toUpperCase()}  •  İETT DURAK`, 24, 88);
+
+    let bx = 24;
+    for (const r of stop.routes) {
+      ctx.fillStyle = '#f4be17';
+      ctx.fillRect(bx, 116, 92, 46);
+      ctx.fillStyle = '#101418';
+      ctx.font = 'bold 28px "IBM Plex Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(r, bx + 46, 148);
+      ctx.textAlign = 'left';
+      bx += 108;
+    }
+
+    ctx.fillStyle = '#d8e0e8';
+    ctx.font = '500 20px "IBM Plex Mono", monospace';
+    ctx.fillText('İSTANBULKART İLE BİNİŞ', 24, 212);
+
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    this.stopBoardCache.set(stop.id, t);
+    return t;
+  }
+
+  getGantrySignTexture(title: string, subtitle: string, bg: '#155c3c' | '#154d8a' = '#155c3c'): THREE.CanvasTexture {
+    const key = `${bg}:${title}:${subtitle}`;
+    const cached = this.gantrySignCache.get(key);
+    if (cached) return cached;
+
+    const [c, ctx] = makeCanvas(512, 160);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 512, 160);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, 492, 140);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 44px "Space Grotesk", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, 256, 76);
+    ctx.fillStyle = '#f4be17';
+    ctx.font = '600 27px "IBM Plex Mono", monospace';
+    ctx.fillText(subtitle, 256, 124);
+
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    this.gantrySignCache.set(key, t);
+    return t;
+  }
+
+  getFacadeForDistrict(d: DistrictType): FacadeTextureSet {
+    if (d === 'historic') return this.facades.historic;
+    if (d === 'waterfront') return this.facades.waterfront;
+    if (d === 'modern') return this.facades.modern;
+    if (d === 'asian') return this.facades.asian;
+    return this.facades.urban;
+  }
+
+  dispose(): void {
+    this.asphalt.map.dispose();
+    this.asphalt.roughnessMap.dispose();
+    this.asphalt.bumpMap.dispose();
+    this.sidewalk.dispose();
+    this.waterBump.dispose();
+    Object.values(this.facades).forEach((f) => {
+      f.map.dispose();
+      f.emissiveMap.dispose();
+    });
+    this.stopBoardCache.forEach((t) => t.dispose());
+    this.gantrySignCache.forEach((t) => t.dispose());
+  }
+}
+
+export function createLedMatrixTexture(code: string, destination: string): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 96);
+  ctx.fillStyle = '#090a0c';
+  ctx.fillRect(0, 0, 512, 96);
+
+  ctx.fillStyle = '#1b1d20';
+  for (let y = 8; y < 92; y += 8) {
+    for (let x = 8; x < 508; x += 8) {
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  ctx.fillStyle = '#ff9f1c';
+  ctx.fillRect(10, 10, 122, 76);
+  ctx.fillStyle = '#0c0d10';
+  ctx.font = 'bold 48px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(code, 71, 50);
+
+  ctx.fillStyle = '#ffae2b';
+  ctx.font = 'bold 34px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(destination.toUpperCase().slice(0, 17), 148, 51);
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

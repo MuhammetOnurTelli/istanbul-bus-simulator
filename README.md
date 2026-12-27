@@ -1,0 +1,117 @@
+# İstanbul Bus Simulator (`İETT 3D`)
+
+A browser-based 3D Istanbul municipal bus driving simulator built with **Three.js (WebGL2)**, **TypeScript**, **Vite**, and procedural **Web Audio API** sound synthesis.
+
+Focused on physical realism, authentic Istanbul transit corridors, and clean modular architecture.
+
+---
+
+## Features
+
+### Continuous Istanbul Corridors & Landmarks
+- Seamless, global Y-up spline road network with matched junctions, real elevation changes, and coastal silhouettes:
+  - **European Side:** Eminönü / Sirkeci, Galata Bridge, Karaköy, Kabataş, Dolmabahçe, Beşiktaş, Barbaros Boulevard climb, Mecidiyeköy / Şişli, Taksim Square, and Gümüşsuyu descent.
+  - **Bosphorus Crossing:** 15 Temmuz Şehitler (Bosphorus) Suspension Bridge (twin braced steel H-towers, catenary main cables, vertical suspenders, night LED lighting) connecting Beşiktaş / Ortaköy to the Beylerbeyi Asian turnaround loop.
+- **Landmarks & Details:** Ottoman mosques with domes and minarets (Yeni Cami, Süleymaniye, Dolmabahçe, Ortaköy), Galata Tower, Taksim Republic Monument & AKM facade, Dolmabahçe Clock Tower, overhead green/blue Turkish highway gantries, embedded **T1 tram rails**, animated **Şehir Hatları** ferries with wakes, and **İETT bus stops (*duraklar*)** with glass shelters, route boards, waiting passengers, and hatched yellow bus bays.
+
+### Selectable Routes (*Hatlar*)
+| Route | Name | Corridor |
+| :--- | :--- | :--- |
+| **`28T`** | Eminönü — Taksim Express | Eminönü → Galata → Karaköy → Beşiktaş → Mecidiyeköy → Taksim |
+| **`40T`** | Boğaziçi Köprüsü Geçişi | Karaköy → Beşiktaş → Ortaköy → 15 Temmuz Bridge → Beylerbeyi |
+| **`30M`** | Taksim — Beşiktaş — Şişli | Taksim → Gümüşsuyu → Dolmabahçe → Beşiktaş → Mecidiyeköy → Taksim |
+
+### Vehicle Physics & Turkish Left-Hand-Drive Cockpit
+- Hot-swappable **12m Solo Municipal** and **18m *Körüklü* (Articulated)** buses with deforming 9-rib accordion bellows and non-holonomic hitch dynamics (clamped ±48°).
+- Fixed-timestep (`1/60s`) physics: diesel torque curve, 6-speed ZF automatic transmission with shift dip, 3-stage retarder, air brakes with reservoir pressure, hill-hold assist, emergency brake, door movement interlock, independent front/rear axle elevation sampling across hills/bridge crests, and spring-damper pitch/roll/heave suspension.
+- 2D SAT collision resolution against traffic and double-parked hazards.
+- **Turkish Left-Hand-Drive Cockpit:** Driver seat, rotating steering wheel, animated gas & brake pedals, live `CanvasTexture` dashboard cluster (speedometer, RPM, gear, air pressure, blinkers, door/handbrake/hill-hold/retarder lamps, `DURACAK` stop-request bar), animated wipers, and 3 rotating `WebGLRenderTarget` live mirrors.
+- **4 Camera Views:** Cockpit (`1`), Exterior Chase (`2`), Exterior Orbit (`3` — drag & wheel zoom), and Roof (`4`).
+
+### AI Traffic, Istanbul Friction & Transit Gameplay
+- Lane-aware AI traffic (yellow *taksi*, *dolmuş* minibuses, delivery vans, other İETT buses, sedans) using `RoadNetwork.getExits()` graph routing, gap-checked lane changes, red-light stopping, tractor+trailer avoidance, courtesy pull-out yielding, and an anti-stuck watchdog.
+- Authentic **Istanbul friction:** timed intersections with live digital countdown displays and double-parked vans/taxis with flashing hazards.
+- **Transit Rules:** computed route timetable delta, `DURACAK` stop-request bell, off-route indicator, stop alignment scoring, step-by-step passenger alighting/boarding with **İstanbulkart** fare validation (`20.00 TL TAM` / `9.76 TL ÖĞRENCİ`), harsh-braking & sharp-cornering comfort penalties, red-light/speeding discipline, and end-of-shift summary modal.
+
+### Procedural Web Audio API & Dynamic Atmosphere
+- **Audio:** diesel engine idle/revving, turbo spool, air-brake hiss, pneumatic door hiss & chime, `DURACAK` bell, İstanbulkart beep, turn-signal click, dual-tone air horn, collision thud, wiper swoosh, rain/wet-tire ambience, and distant Bosphorus ferry horn — routed through a master `DynamicsCompressorNode`.
+- **Weather & Time-of-Day Presets:** **Morning Rush**, **Golden Hour**, **Night Rain** (wet specular asphalt, twin `SpotLight` headlight cones, falling 3D rain streaks, auto wipers), and **Overcast Bosphorus Fog**.
+
+### Tactical HUD & Telemetry
+- Dispatch/start overlay over the live 3D scene, route & timetable pill, `DURACAK` / `OFF ROUTE` / live upcoming-signal chips, real-time `Canvas` minimap, cockpit-compact vehicle cluster, slide-out settings drawer (with **Restart Current Shift**), and toggleable `F3` telemetry overlay (FPS, frame/peak ms, physics step ms, draw calls, triangles, geometries/textures, active/stuck AI, pedestrians, slope & hitch angle).
+
+---
+
+## Controls
+
+| Key | Action |
+| :--- | :--- |
+| `W` / `S` or `↑` / `↓` | Throttle / Air Brake |
+| `Shift` | Emergency Brake |
+| `A` / `D` or `←` / `→` | Steer |
+| `F` | Open / Close Passenger Doors (at stops) |
+| `Q` / `E` | Left / Right Turn Signal |
+| `Space` | Parking Handbrake |
+| `G` | Cycle Gear Mode (`D` / `N` / `R`) |
+| `R` | Cycle Retarder (`0`–`3`) |
+| `L` / `X` | Toggle Headlights / Windshield Wipers |
+| `H` | Municipal Air Horn |
+| `1`–`4` or `C` | Switch Camera (`Cockpit`, `Chase`, `Orbit`, `Roof`) |
+| `T` | Cycle Time & Weather Preset |
+| `F3` | Toggle Debug Telemetry Overlay |
+
+---
+
+## Running Locally
+
+```bash
+npm install
+npm run dev      # http://localhost:5173
+```
+
+Type-check and build for production:
+
+```bash
+npm run build
+npm run preview
+```
+
+---
+
+## Project Structure
+
+```text
+src/
+├── main.ts                  # Fixed-timestep (60 Hz) loop, input wiring & lifecycle
+├── types.ts                 # Shared TypeScript interfaces
+├── style.css                # HUD, dispatch card, settings drawer & telemetry styles
+├── world/
+│   ├── ProceduralTextures.ts # Canvas2D PBR asphalt, sidewalks, facades & signs
+│   ├── RoadNetwork.ts        # Continuous Y-up spline graph & spatial hash
+│   ├── RoadGeometry.ts       # Batched road ribbons, markings, T1 rails & bridges
+│   ├── TerrainWater.ts       # Animated Bosphorus water & depressed shore terrain
+│   ├── Landmarks.ts          # Mosques, Galata Tower, Taksim, gantries & ferries
+│   └── CityProps.ts          # Grounded instanced buildings, trees, lamps, stops & signals
+├── sim/
+│   ├── RouteDefinitions.ts   # 28T, 40T, 30M routes, stops & schedule calculator
+│   ├── BusPhysics.ts         # Solo & 18m articulated dynamics, gearbox & SAT collisions
+│   └── TransitRules.ts       # Timetable, DURACAK, boarding, fares & scoring
+├── vehicle/
+│   ├── BusModel.ts           # Turkish LHD 3D bus, bellows, doors, pedals & dash canvas
+│   └── CameraController.ts   # Cockpit, Chase, Orbit, Roof & live mirror render passes
+├── ai/
+│   ├── IstanbulFriction.ts   # Timed traffic lights & double-parked hazard vehicles
+│   ├── TrafficManager.ts     # Graph-navigating AI fleet & anti-stuck watchdog
+│   └── PedestrianManager.ts  # Stop queues, boarding flow & sidewalk strollers
+├── audio/
+│   └── AudioEngine.ts        # Web Audio procedural synthesizer + compressor
+├── env/
+│   └── AtmosphereManager.ts  # Dynamic lighting, fog, wet roads & rain particles
+└── ui/
+    ├── HudController.ts      # Dispatch, minimap, boarding banner, drawer & summary
+    └── DebugOverlay.ts       # F3 WebGL2 & simulation telemetry panel
+```
+
+## License
+
+MIT

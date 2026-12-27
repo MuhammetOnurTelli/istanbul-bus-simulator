@@ -1,0 +1,377 @@
+import * as THREE from 'three';
+import type { BusState, Direction, OBB2 } from '../types';
+import { type RoadNetwork, yawForward, yawRight } from '../world/RoadNetwork';
+import type { IstanbulFriction } from './IstanbulFriction';
+
+type VehicleKind = 'taxi' | 'dolmus' | 'van' | 'bus' | 'car';
+
+interface AIVehicle {
+  id: number;
+  kind: VehicleKind;
+  mesh: THREE.Group;
+  brakeMat: THREE.MeshBasicMaterial;
+  headMat: THREE.MeshBasicMaterial;
+  segmentId: string;
+  s: number;
+  direction: Direction;
+  laneIndex: number;
+  targetLaneIndex: number;
+  lateralOffset: number;
+  speed: number;
+  desiredSpeed: number;
+  length: number;
+  width: number;
+  worldPos: THREE.Vector3;
+  yaw: number;
+  stuckTimer: number;
+  waitingAtLight: boolean;
+  braking: boolean;
+  nextChoiceId: string | null;
+}
+
+const CAR_COLORS = [0xd4d8dc, 0x2c3b4c, 0x7c2d2d, 0x3b5c49, 0x565c66, 0xe8e4dc, 0x1e252e];
+
+export class TrafficManager {
+  readonly group = new THREE.Group();
+  private readonly vehicles: AIVehicle[] = [];
+  private nextId = 1;
+  private stuckCount = 0;
+  private readonly tmpFwd = new THREE.Vector3();
+  private readonly tmpRight = new THREE.Vector3();
+
+  constructor(
+    private readonly network: RoadNetwork,
+    private readonly friction: IstanbulFriction,
+  ) {
+    this.spawnFleet(34);
+  }
+
+  get activeCount(): number {
+    return this.vehicles.length;
+  }
+
+  get currentStuckCount(): number {
+    return this.stuckCount;
+  }
+
+  getVehicleOBBs(): OBB2[] {
+    return this.vehicles.map((v) => ({
+      cx: v.worldPos.x,
+      cz: v.worldPos.z,
+      hx: v.width * 0.48,
+      hz: v.length * 0.48,
+      yaw: v.yaw,
+    }));
+  }
+
+  /** Relocate any AI vehicle that spawned too close to the player on shift start/restart. */
+  resetAroundPlayer(player: BusState): void {
+    for (const v of this.vehicles) {
+      if (v.worldPos.distanceTo(player.position) < 28) {
+        const seg = this.network.getSegment(v.segmentId);
+        v.s = (v.s + 60) % Math.max(40, seg.length - 20);
+        const f = this.network.sampleFrame(v.segmentId, v.s, v.lateralOffset);
+        v.worldPos.copy(f.position);
+        v.mesh.position.copy(f.position);
+        v.speed = v.desiredSpeed * 0.6;
+        v.stuckTimer = 0;
+      }
+    }
+  }
+
+  private spawnFleet(count: number): void {
+    const segs = this.network.getAllSegments();
+    const kinds: VehicleKind[] = ['taxi', 'car', 'dolmus', 'car', 'van', 'taxi', 'bus', 'car'];
+
+    for (let i = 0; i < count; i++) {
+      const seg = segs[i % segs.length];
+      const direction: Direction = seg.def.backwardLanes > 0 && i % 3 === 0 ? -1 : 1;
+      const maxLanes = Math.max(1, this.network.laneCount(seg.def.id, direction));
+      const laneIndex = i % maxLanes;
+      let s = 24 + ((i * 79) % Math.max(44, seg.length - 48));
+      const lat = this.network.getLaneCenterOffset(seg.def.id, direction, laneIndex);
+
+      // Avoid spawning right on top of a double-parked van
+      if (this.friction.getUpcomingDoubleParked(seg.def.id, s, direction, lat, 12)) {
+        s = (s + 30) % Math.max(44, seg.length - 20);
+      }
+
+      this.vehicles.push(this.createVehicle(kinds[i % kinds.length], seg.def.id, s, direction, laneIndex));
+    }
+  }
+
+  private createVehicle(
+    kind: VehicleKind,
+    segmentId: string,
+    s: number,
+    direction: Direction,
+    laneIndex: number,
+  ): AIVehicle {
+    const g = new THREE.Group();
+    const specs: Record<VehicleKind, { l: number; w: number; h: number; color: number; speed: number }> = {
+      taxi: { l: 4.3, w: 1.78, h: 1.42, color: 0xf6c114, speed: 12.8 },
+      dolmus: { l: 5.4, w: 2.02, h: 2.28, color: 0xf2c94c, speed: 11.2 },
+      van: { l: 5.0, w: 1.98, h: 2.15, color: 0xe6ebef, speed: 10.6 },
+      bus: { l: 10.4, w: 2.48, h: 3.05, color: 0xf4be17, speed: 9.8 },
+      car: { l: 4.35, w: 1.8, h: 1.42, color: CAR_COLORS[this.nextId % CAR_COLORS.length], speed: 12.2 },
+    };
+    const sp = specs[kind];
+
+    const bodyMat = new THREE.MeshStandardMaterial({ color: sp.color, roughness: 0.38, metalness: 0.28 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1e2c3a, roughness: 0.14, metalness: 0.35 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, roughness: 0.9 });
+
+    if (kind === 'car' || kind === 'taxi') {
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(sp.w, 0.68, sp.l), bodyMat);
+      lower.position.y = 0.68;
+      lower.castShadow = true;
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.86, 0.56, sp.l * 0.54), glassMat);
+      cabin.position.set(0, 1.24, -0.15);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.84, 0.12, sp.l * 0.48), bodyMat);
+      roof.position.set(0, 1.54, -0.15);
+      g.add(lower, cabin, roof);
+      if (kind === 'taxi') {
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.22), new THREE.MeshBasicMaterial({ color: 0xffe484 }));
+        sign.position.set(0, 1.66, 0.05);
+        g.add(sign);
+      }
+    } else if (kind === 'dolmus') {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(sp.w, sp.h - 0.38, sp.l), bodyMat);
+      body.position.y = 0.38 + (sp.h - 0.38) * 0.5;
+      body.castShadow = true;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(sp.w + 0.04, 0.62, sp.l * 0.86), glassMat);
+      band.position.y = 1.65;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(sp.w + 0.05, 0.2, sp.l + 0.04), new THREE.MeshStandardMaterial({ color: 0x162436 }));
+      stripe.position.y = 1.02;
+      g.add(body, band, stripe);
+    } else if (kind === 'bus') {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(sp.w, 2.55, sp.l), bodyMat);
+      body.position.y = 1.72;
+      body.castShadow = true;
+      const win = new THREE.Mesh(new THREE.BoxGeometry(sp.w + 0.04, 1.05, sp.l - 0.4), glassMat);
+      win.position.y = 2.08;
+      g.add(body, win);
+    } else {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(sp.w, sp.h - 0.4, sp.l), bodyMat);
+      body.position.y = 0.4 + (sp.h - 0.4) * 0.5;
+      body.castShadow = true;
+      const ws = new THREE.Mesh(new THREE.BoxGeometry(sp.w * 0.9, 0.58, 0.14), glassMat);
+      ws.position.set(0, 1.56, sp.l * 0.46);
+      g.add(body, ws);
+    }
+
+    const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.24, 10);
+    wheelGeo.rotateZ(Math.PI * 0.5);
+    for (const sx of [-1, 1] as const) {
+      for (const sz of [-sp.l * 0.32, sp.l * 0.32]) {
+        const w = new THREE.Mesh(wheelGeo, tireMat);
+        w.position.set(sx * (sp.w * 0.48), 0.35, sz);
+        g.add(w);
+      }
+    }
+
+    const headMat = new THREE.MeshBasicMaterial({ color: 0xe6e6e0 });
+    const brakeMat = new THREE.MeshBasicMaterial({ color: 0x4a0f0f });
+    for (const sx of [-1, 1] as const) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.05), headMat);
+      hl.position.set(sx * (sp.w * 0.34), 0.72, sp.l * 0.5 + 0.02);
+      const bl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.05), brakeMat);
+      bl.position.set(sx * (sp.w * 0.34), 0.78, -sp.l * 0.5 - 0.02);
+      g.add(hl, bl);
+    }
+
+    const lat = this.network.getLaneCenterOffset(segmentId, direction, laneIndex);
+    const frame = this.network.sampleFrame(segmentId, s, lat);
+    const dirVec = direction === 1 ? frame.tangent : frame.tangent.clone().negate();
+    const yaw = Math.atan2(dirVec.x, dirVec.z);
+    g.position.copy(frame.position);
+    g.rotation.y = yaw;
+    this.group.add(g);
+
+    return {
+      id: this.nextId++,
+      kind,
+      mesh: g,
+      brakeMat,
+      headMat,
+      segmentId,
+      s,
+      direction,
+      laneIndex,
+      targetLaneIndex: laneIndex,
+      lateralOffset: lat,
+      speed: sp.speed * 0.7,
+      desiredSpeed: sp.speed + (Math.random() - 0.5) * 2.4,
+      length: sp.l,
+      width: sp.w,
+      worldPos: frame.position.clone(),
+      yaw,
+      stuckTimer: 0,
+      waitingAtLight: false,
+      braking: false,
+      nextChoiceId: null,
+    };
+  }
+
+  private laneClearForChange(v: AIVehicle, newLane: number): boolean {
+    const newLat = this.network.getLaneCenterOffset(v.segmentId, v.direction, newLane);
+    for (const other of this.vehicles) {
+      if (other.id === v.id || other.segmentId !== v.segmentId || other.direction !== v.direction) continue;
+      if (Math.abs(other.lateralOffset - newLat) < 2.2) {
+        const ds = Math.abs(other.s - v.s);
+        if (ds < (other.length + v.length) * 0.5 + 5.5) return false;
+      }
+    }
+    return true;
+  }
+
+  update(dt: number, player: BusState, nightFactor: number): void {
+    let stuck = 0;
+
+    for (const v of this.vehicles) {
+      const seg = this.network.getSegment(v.segmentId);
+      const maxLanes = Math.max(1, this.network.laneCount(v.segmentId, v.direction));
+      const speedLimitMs = (seg.def.speedLimitKmh / 3.6) * 0.92;
+      let targetSpeed = Math.min(v.desiredSpeed, speedLimitMs);
+      let mustStop = false;
+      v.waitingAtLight = false;
+
+      // 1) Double-parked obstacle lane change with safe gap check
+      const obstacle = this.friction.getUpcomingDoubleParked(v.segmentId, v.s, v.direction, v.lateralOffset, 30);
+      if (obstacle) {
+        if (maxLanes > 1 && v.laneIndex === 0) {
+          if (this.laneClearForChange(v, 1)) v.targetLaneIndex = 1;
+          else {
+            targetSpeed = 0;
+            mustStop = true;
+          }
+        } else {
+          targetSpeed = Math.min(targetSpeed, 4.2);
+        }
+      } else if (v.targetLaneIndex !== 0 && maxLanes > 1 && v.kind === 'bus' && this.laneClearForChange(v, 0)) {
+        v.targetLaneIndex = 0;
+      }
+
+      const targetLat = this.network.getLaneCenterOffset(v.segmentId, v.direction, v.targetLaneIndex);
+      v.lateralOffset = THREE.MathUtils.lerp(v.lateralOffset, targetLat, Math.min(1, dt * 2.4));
+      if (Math.abs(v.lateralOffset - targetLat) < 0.25) v.laneIndex = v.targetLaneIndex;
+
+      // 2) Traffic light obedience (including cross-segment lookahead when approaching junction)
+      const light = this.friction.getUpcomingLight(v.segmentId, v.s, v.direction, 32);
+      if (light && (light.state.color === 'red' || (light.state.color === 'yellow' && light.dist > 6))) {
+        v.waitingAtLight = true;
+        if (light.dist < 10) {
+          targetSpeed = 0;
+          mustStop = true;
+        } else {
+          targetSpeed = Math.min(targetSpeed, (light.dist - 5) * 0.55);
+        }
+      }
+
+      // 3) Lead vehicle check (same segment + cross-segment via getExits)
+      let minGap = Infinity;
+      let leadSpeed = targetSpeed;
+      for (const other of this.vehicles) {
+        if (other.id === v.id) continue;
+        if (other.segmentId === v.segmentId && other.direction === v.direction) {
+          const ds = (other.s - v.s) * v.direction - (other.length + v.length) * 0.5;
+          if (ds > -1 && ds < 34 && Math.abs(other.lateralOffset - v.lateralOffset) < 2.2 && ds < minGap) {
+            minGap = ds;
+            leadSpeed = other.speed;
+          }
+        }
+      }
+
+      // 4) Player bus tractor + trailer collision avoidance & courtesy pull-out yield
+      yawForward(v.yaw, this.tmpFwd);
+      yawRight(v.yaw, this.tmpRight);
+      const playerParts =
+        player.variant === 'articulated'
+          ? [
+              { x: player.position.x, z: player.position.z, len: 8.8 },
+              { x: player.trailerPos.x, z: player.trailerPos.z, len: 6.4 },
+            ]
+          : [{ x: player.position.x, z: player.position.z, len: 11.4 }];
+
+      for (const pc of playerParts) {
+        const dx = pc.x - v.worldPos.x;
+        const dz = pc.z - v.worldPos.z;
+        const along = dx * this.tmpFwd.x + dz * this.tmpFwd.z - (pc.len + v.length) * 0.5;
+        const lat = Math.abs(dx * this.tmpRight.x + dz * this.tmpRight.z);
+        if (along > -1.5 && along < 26 && lat < 2.9 && along < minGap) {
+          minGap = along;
+          leadSpeed = Math.max(0, player.speed);
+        }
+        // Yield politely to player signalling left out of a stop
+        if (player.signal === 'left' && along > 0 && along < 19 && lat < 4.8 && Math.abs(player.speed) < 6) {
+          targetSpeed = Math.min(targetSpeed, 2.0);
+        }
+      }
+
+      // IDM-style car following
+      if (minGap < 28) {
+        const safeGap = 4.5 + v.speed * 0.85;
+        if (minGap < 2.8) {
+          targetSpeed = 0;
+          mustStop = true;
+        } else if (minGap < safeGap) {
+          targetSpeed = Math.min(targetSpeed, leadSpeed * ((minGap - 2.0) / safeGap));
+        }
+      }
+
+      const prevSpeed = v.speed;
+      if (v.speed < targetSpeed) v.speed = Math.min(targetSpeed, v.speed + dt * 3.1);
+      else v.speed = Math.max(targetSpeed, v.speed - dt * (mustStop ? 8.4 : 5.2));
+      v.braking = v.speed < prevSpeed - 0.04 || (v.speed < 0.2 && mustStop);
+
+      // Advance along spline & seamlessly pick valid exits from RoadNetwork.getExits()
+      v.s += v.speed * v.direction * dt;
+      if ((v.direction === 1 && v.s >= seg.length) || (v.direction === -1 && v.s <= 0)) {
+        const exits = this.network.getExits(v.segmentId, v.direction);
+        if (exits.length > 0) {
+          const exit = exits[Math.floor(Math.random() * exits.length)];
+          const nextSeg = this.network.getSegment(exit.segmentId);
+          v.segmentId = exit.segmentId;
+          v.direction = exit.direction;
+          v.s = exit.direction === 1 ? 2 : nextSeg.length - 2;
+          const nl = Math.max(1, this.network.laneCount(exit.segmentId, exit.direction));
+          v.laneIndex = Math.min(v.laneIndex, nl - 1);
+          v.targetLaneIndex = v.laneIndex;
+          v.lateralOffset = this.network.getLaneCenterOffset(v.segmentId, v.direction, v.laneIndex);
+        } else {
+          v.direction = (v.direction === 1 ? -1 : 1) as Direction;
+          v.s = THREE.MathUtils.clamp(v.s, 2, seg.length - 2);
+          v.lateralOffset = this.network.getLaneCenterOffset(v.segmentId, v.direction, v.laneIndex);
+        }
+      }
+
+      // Anti-stuck watchdog (red-light stops are valid, never counted as stuck)
+      if (v.speed < 0.25 && !v.waitingAtLight) {
+        v.stuckTimer += dt;
+        if (v.stuckTimer > 5.0) {
+          stuck++;
+          if (v.stuckTimer > 6.8) {
+            v.s = THREE.MathUtils.clamp((v.s + 18 * v.direction + seg.length) % seg.length, 4, seg.length - 4);
+            v.speed = 4.2;
+            v.stuckTimer = 0;
+            v.targetLaneIndex = (v.targetLaneIndex + 1) % maxLanes;
+          }
+        }
+      } else {
+        v.stuckTimer = 0;
+      }
+
+      const frame = this.network.sampleFrame(v.segmentId, v.s, v.lateralOffset);
+      const dirVec = v.direction === 1 ? frame.tangent : frame.tangent.clone().negate();
+      v.yaw = Math.atan2(dirVec.x, dirVec.z);
+      v.worldPos.copy(frame.position);
+      v.mesh.position.copy(frame.position);
+      v.mesh.rotation.set(-Math.atan(frame.slope * v.direction), v.yaw, 0);
+
+      v.brakeMat.color.setHex(v.braking ? 0xff2626 : 0x4a0f0f);
+      v.headMat.color.setHex(nightFactor > 0.25 ? 0xfff0c4 : 0xd2d6dc);
+    }
+
+    this.stuckCount = stuck;
+  }
+}
