@@ -27,11 +27,15 @@ export function sampleNaturalLandHeight(x: number, z: number): number {
     elevation += Math.min(54, inlandDist * 0.14);
     const taksimDist = Math.hypot((x + 310) / 360, (z + 590) / 340);
     elevation += Math.max(0, 1 - taksimDist) * 28;
+    // Sultangazi / Cebeci elevated plateau (~76-82m) sloping into Alibeyköy valley
+    const cebeciPlateau = Math.max(0, 1 - Math.hypot((x + 1140) / 480, (z + 1040) / 400));
+    elevation = Math.max(elevation, 8.0 + cebeciPlateau * 76);
+    // Historic peninsula (Fatih / Süleymaniye)
     if (z > 195 && x < -260) {
       const fatihHill = Math.max(0, 1 - Math.hypot((x + 680) / 340, (z - 280) / 180));
       elevation = Math.max(elevation, 4.0 + fatihHill * 34);
     }
-    elevation += Math.sin(x * 0.008) * Math.cos(z * 0.009) * 4.5;
+    elevation += Math.sin(x * 0.008) * Math.cos(z * 0.009) * 4.2;
   } else {
     const asiaInland = Math.max(0, x - (straitCenter + straitHalfWidth));
     elevation += Math.min(82, asiaInland * 0.18 + 4);
@@ -64,14 +68,14 @@ export class TerrainWater {
     water.receiveShadow = true;
     this.group.add(water);
 
-    // 2) Vertex-colored terrain mesh depressed cleanly under every road corridor
-    const geo = new THREE.PlaneGeometry(3200, 2400, 180, 140);
+    // 2) Vertex-colored terrain mesh expanded for 50H Cebeci/Sultangazi/Alibeyköy
+    const geo = new THREE.PlaneGeometry(3600, 2600, 196, 148);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
 
-    const centerX = 240;
-    const centerZ = -420;
+    const centerX = -40;
+    const centerZ = -520;
     const cSand = new THREE.Color(0x8e8677);
     const cUrban = new THREE.Color(0x6b7068);
     const cPark = new THREE.Color(0x4b6a44);

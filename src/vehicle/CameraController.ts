@@ -188,9 +188,9 @@ export class CameraController {
       renderer.setRenderTarget(this.rightRT);
       renderer.render(scene, this.rightCam);
     } else {
-      // Interior cabin rearview mirror
-      this.interiorCam.position.copy(state.position).addScaledVector(forward, 4.9).add(new THREE.Vector3(0, 2.52, 0));
-      this.interiorCam.lookAt(this.interiorCam.position.clone().addScaledVector(forward, -16).add(new THREE.Vector3(0, -0.45, 0)));
+      // Interior cabin rearview mirror aimed cleanly down the illuminated aisle past the driver partition
+      this.interiorCam.position.copy(state.position).addScaledVector(forward, 4.4).add(new THREE.Vector3(0, 2.38, 0));
+      this.interiorCam.lookAt(this.interiorCam.position.clone().addScaledVector(forward, -12).add(new THREE.Vector3(0, -0.9, 0)));
       renderer.setRenderTarget(this.interiorRT);
       renderer.render(scene, this.interiorCam);
     }

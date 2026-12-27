@@ -32,6 +32,8 @@ export class ProceduralTextures {
   readonly asphalt: AsphaltTextureSet;
   readonly sidewalk: THREE.CanvasTexture;
   readonly waterBump: THREE.CanvasTexture;
+  readonly manholeMap: THREE.CanvasTexture;
+  readonly seatFabricMap: THREE.CanvasTexture;
   readonly facades: Record<'historic' | 'waterfront' | 'urban' | 'modern' | 'asian', FacadeTextureSet>;
   private readonly stopBoardCache = new Map<string, THREE.CanvasTexture>();
   private readonly gantrySignCache = new Map<string, THREE.CanvasTexture>();
@@ -40,6 +42,8 @@ export class ProceduralTextures {
     this.asphalt = this.createAsphaltTextures();
     this.sidewalk = this.createSidewalkTexture();
     this.waterBump = this.createWaterBumpTexture();
+    this.manholeMap = this.createManholeTexture();
+    this.seatFabricMap = this.createSeatFabricTexture();
     this.facades = {
       historic: this.createFacadeTexture('historic', 101),
       waterfront: this.createFacadeTexture('waterfront', 202),
@@ -47,6 +51,55 @@ export class ProceduralTextures {
       modern: this.createFacadeTexture('modern', 404),
       asian: this.createFacadeTexture('asian', 505),
     };
+  }
+
+  private createManholeTexture(): THREE.CanvasTexture {
+    const [c, ctx] = makeCanvas(128, 128);
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = '#2d3238';
+    ctx.beginPath();
+    ctx.arc(64, 64, 60, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#4e5660';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(64, 64, 52, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#1b1f24';
+    ctx.lineWidth = 2;
+    for (let r = 18; r <= 44; r += 12) {
+      ctx.beginPath();
+      ctx.arc(64, 64, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#6c7580';
+    ctx.font = 'bold 16px "IBM Plex Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('İSKİ', 64, 64);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  private createSeatFabricTexture(): THREE.CanvasTexture {
+    const [c, ctx] = makeCanvas(128, 128);
+    ctx.fillStyle = '#1b497a';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let y = 0; y < 128; y += 16) {
+      for (let x = 0; x < 128; x += 16) {
+        const idx = (x / 16 + y / 16) % 3;
+        ctx.fillStyle = idx === 0 ? '#c92a37' : idx === 1 ? '#5c728a' : '#265c96';
+        ctx.fillRect(x + 2, y + 2, 10, 6);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(x + 4, y + 10, 8, 3);
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    return t;
   }
 
   private createAsphaltTextures(): AsphaltTextureSet {
@@ -372,6 +425,8 @@ export class ProceduralTextures {
     this.asphalt.bumpMap.dispose();
     this.sidewalk.dispose();
     this.waterBump.dispose();
+    this.manholeMap.dispose();
+    this.seatFabricMap.dispose();
     Object.values(this.facades).forEach((f) => {
       f.map.dispose();
       f.emissiveMap.dispose();
@@ -379,6 +434,61 @@ export class ProceduralTextures {
     this.stopBoardCache.forEach((t) => t.dispose());
     this.gantrySignCache.forEach((t) => t.dispose());
   }
+}
+
+export function createLicensePlateTexture(plate: string, fleetNo: string): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 64);
+  ctx.fillStyle = '#f4f6f8';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = '#154d9a';
+  ctx.fillRect(0, 0, 34, 64);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('TR', 17, 46);
+  ctx.fillStyle = '#111418';
+  ctx.font = 'bold 34px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(plate, 144, 42);
+  ctx.strokeStyle = '#111418';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 252, 60);
+  void fleetNo;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export function createRearRouteTexture(code: string): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(160, 80);
+  ctx.fillStyle = '#090a0c';
+  ctx.fillRect(0, 0, 160, 80);
+  ctx.fillStyle = '#ff9f1c';
+  ctx.font = 'bold 52px "IBM Plex Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(code, 80, 42);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export function createSeatFabricTextureDirect(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.fillStyle = '#1b497a';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 16) {
+    for (let x = 0; x < 128; x += 16) {
+      const idx = (x / 16 + y / 16) % 3;
+      ctx.fillStyle = idx === 0 ? '#c92a37' : idx === 1 ? '#5c728a' : '#265c96';
+      ctx.fillRect(x + 2, y + 2, 10, 6);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
 }
 
 export function createLedMatrixTexture(code: string, destination: string): THREE.CanvasTexture {

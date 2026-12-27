@@ -43,7 +43,7 @@ export class TrafficManager {
     private readonly network: RoadNetwork,
     private readonly friction: IstanbulFriction,
   ) {
-    this.spawnFleet(34);
+    this.spawnFleet(44);
   }
 
   get activeCount(): number {
@@ -112,7 +112,7 @@ export class TrafficManager {
       taxi: { l: 4.3, w: 1.78, h: 1.42, color: 0xf6c114, speed: 12.8 },
       dolmus: { l: 5.4, w: 2.02, h: 2.28, color: 0xf2c94c, speed: 11.2 },
       van: { l: 5.0, w: 1.98, h: 2.15, color: 0xe6ebef, speed: 10.6 },
-      bus: { l: 10.4, w: 2.48, h: 3.05, color: 0xf4be17, speed: 9.8 },
+      bus: { l: 10.4, w: 2.48, h: 3.05, color: this.nextId % 2 === 0 ? 0xb91c28 : 0xf4be17, speed: 9.8 },
       car: { l: 4.35, w: 1.8, h: 1.42, color: CAR_COLORS[this.nextId % CAR_COLORS.length], speed: 12.2 },
     };
     const sp = specs[kind];

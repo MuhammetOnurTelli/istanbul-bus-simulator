@@ -17,15 +17,18 @@ Focused on physical realism, authentic Istanbul transit corridors, and clean mod
 ### Selectable Routes (*Hatlar*)
 | Route | Name | Corridor |
 | :--- | :--- | :--- |
+| **`50H`** | İBB Cebeci Peronlar — Alibeyköy Metro | Cebeci Peronlar → Sultangazi → Habibler → Yeşilpınar → Alibeyköy M7 |
+| **`50H↩`** | Alibeyköy Metro — İBB Cebeci Peronlar | Alibeyköy M7 → Vardar Blv → Yeşilpınar → Sultangazi → Cebeci Peronlar |
 | **`28T`** | Eminönü — Taksim Express | Eminönü → Galata → Karaköy → Beşiktaş → Mecidiyeköy → Taksim |
 | **`40T`** | Boğaziçi Köprüsü Geçişi | Karaköy → Beşiktaş → Ortaköy → 15 Temmuz Bridge → Beylerbeyi |
 | **`30M`** | Taksim — Beşiktaş — Şişli | Taksim → Gümüşsuyu → Dolmabahçe → Beşiktaş → Mecidiyeköy → Taksim |
 
 ### Vehicle Physics & Turkish Left-Hand-Drive Cockpit
-- Hot-swappable **12m Solo Municipal** and **18m *Körüklü* (Articulated)** buses with deforming 9-rib accordion bellows and non-holonomic hitch dynamics (clamped ±48°).
-- Fixed-timestep (`1/60s`) physics: diesel torque curve, 6-speed ZF automatic transmission with shift dip, 3-stage retarder, air brakes with reservoir pressure, hill-hold assist, emergency brake, door movement interlock, independent front/rear axle elevation sampling across hills/bridge crests, and spring-damper pitch/roll/heave suspension.
-- 2D SAT collision resolution against traffic and double-parked hazards.
-- **Turkish Left-Hand-Drive Cockpit:** Driver seat, rotating steering wheel, animated gas & brake pedals, live `CanvasTexture` dashboard cluster (speedometer, RPM, gear, air pressure, blinkers, door/handbrake/hill-hold/retarder lamps, `DURACAK` stop-request bar), animated wipers, and 3 rotating `WebGLRenderTarget` live mirrors.
+- Hot-swappable **New Red İETT** (default) & **Classic Yellow İETT** liveries, in both **12m Solo Municipal** and **18m *Körüklü* (Articulated)** variants with deforming 9-rib accordion bellows and non-holonomic hitch dynamics (clamped ±48°).
+- Detailed exterior: deep İETT red body with white/dark-gray accents, tinted flush windows, rubber bumper guards, wheel-arch flares, projector headlights + LED DRLs, full-width rear LED light bar, rear route matrix, Turkish license plate (`34 HO 5050`), and roof HVAC pods.
+- Fixed-timestep (`1/60s`) physics: diesel torque curve, 6-speed ZF automatic transmission with shift dip, 3-stage retarder, air brakes with reservoir pressure, hill-hold assist, **air-suspension kerbside kneeling (`K` / auto with doors)**, emergency brake, door movement interlock, independent front/rear axle elevation sampling, and spring-damper pitch/roll/heave suspension.
+- **Animations:** Hinged pneumatic bi-fold inward-swinging doors on the right kerb side, animated steering wheel & pedals, sweeping wipers, functional brake/reverse/turn lights, and **dynamic seated & standing cabin passengers** gripping yellow grab straps and leaning with braking/cornering.
+- **Turkish Left-Hand-Drive Cockpit:** Driver seat, driver safety glass partition, patterned red/blue/gray municipal seats, warm ceiling LED strips, live `512×224` dashboard cluster (speed, RPM, gear, air pressure, blinkers, `DR`, `P`, `HH`, `KNL`, `DURACAK`), and 3 rotating `WebGLRenderTarget` live mirrors.
 - **4 Camera Views:** Cockpit (`1`), Exterior Chase (`2`), Exterior Orbit (`3` — drag & wheel zoom), and Roof (`4`).
 
 ### AI Traffic, Istanbul Friction & Transit Gameplay
@@ -49,7 +52,8 @@ Focused on physical realism, authentic Istanbul transit corridors, and clean mod
 | `W` / `S` or `↑` / `↓` | Throttle / Air Brake |
 | `Shift` | Emergency Brake |
 | `A` / `D` or `←` / `→` | Steer |
-| `F` | Open / Close Passenger Doors (at stops) |
+| `F` | Open / Close Bi-Fold Passenger Doors (at stops) |
+| `K` | Kneel Air Suspension (auto-kneels with doors at stop) |
 | `Q` / `E` | Left / Right Turn Signal |
 | `Space` | Parking Handbrake |
 | `G` | Cycle Gear Mode (`D` / `N` / `R`) |

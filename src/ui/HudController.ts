@@ -1,5 +1,6 @@
-import { BUS_STOPS, getBusStopById, ROUTES } from '../sim/RouteDefinitions';
+import { BUS_STOPS, ROUTES } from '../sim/RouteDefinitions';
 import type {
+  BusLivery,
   BusState,
   BusVariant,
   CameraMode,
@@ -12,10 +13,11 @@ import type {
 import type { RoadNetwork } from '../world/RoadNetwork';
 
 export interface HudCallbacks {
-  onStartShift: (routeId: RouteId, variant: BusVariant, weather: WeatherPreset) => void;
+  onStartShift: (routeId: RouteId, variant: BusVariant, livery: BusLivery, weather: WeatherPreset) => void;
   onRestartShift: () => void;
   onRouteChange: (routeId: RouteId) => void;
   onVariantChange: (variant: BusVariant) => void;
+  onLiveryChange: (livery: BusLivery) => void;
   onWeatherChange: (weather: WeatherPreset) => void;
   onCameraChange: (mode: CameraMode) => void;
   onQualityChange: (q: GraphicsQuality) => void;
@@ -24,21 +26,33 @@ export interface HudCallbacks {
   onDebugToggle: () => void;
 }
 
+const GPS_GLYPHS: Record<HudTelemetry['gpsTurnHint'], string> = {
+  straight: '↑',
+  left: '↰',
+  right: '↱',
+  arrive: '◎',
+};
+
 export class HudController {
   private readonly root: HTMLElement;
-  private selectedRoute: RouteId = '28T';
+  private selectedRoute: RouteId = '50H';
   private selectedVariant: BusVariant = 'solo';
+  private selectedLivery: BusLivery = 'red_iett';
   private selectedWeather: WeatherPreset = 'golden';
   private muted = false;
   private drawerOpen = false;
   private lastToastSig = '';
   private lastSummaryShown = false;
+  private pendingReturnRouteId: RouteId | undefined;
 
   private dispatchOverlay!: HTMLElement;
   private summaryOverlay!: HTMLElement;
   private summaryStats!: HTMLElement;
+  private summaryReturnBtn!: HTMLButtonElement;
   private rainVignette!: HTMLElement;
+  private announceBar!: HTMLElement;
   private pillBadge!: HTMLElement;
+  private gpsArrow!: HTMLElement;
   private pillStopName!: HTMLElement;
   private pillStopDist!: HTMLElement;
   private pillStopCount!: HTMLElement;
@@ -49,6 +63,7 @@ export class HudController {
   private scoreVal!: HTMLElement;
   private duracakChip!: HTMLElement;
   private offRouteChip!: HTMLElement;
+  private layoverChip!: HTMLElement;
   private signalChip!: HTMLElement;
   private toastStack!: HTMLElement;
   private stopBanner!: HTMLElement;
@@ -63,6 +78,7 @@ export class HudController {
   private lampR!: HTMLElement;
   private lampD!: HTMLElement;
   private lampP!: HTMLElement;
+  private lampK!: HTMLElement;
   private lampH!: HTMLElement;
   private lampW!: HTMLElement;
   private minimapCanvas!: HTMLCanvasElement;
@@ -84,7 +100,7 @@ export class HudController {
         const r = ROUTES[id];
         return `
           <button class="route-option ${id === this.selectedRoute ? 'active' : ''}" data-route="${id}">
-            <div class="route-badge" style="background:${r.color}">${r.code}</div>
+            <div class="route-badge" style="background:${r.color};color:${id.startsWith('50H') ? '#fff' : '#101418'}">${id === '50H-R' ? '50H↩' : r.code}</div>
             <div class="route-info">
               <div class="route-name">${r.name}</div>
               <div class="route-corridor">${r.corridor}</div>
@@ -95,13 +111,14 @@ export class HudController {
 
     this.root.innerHTML = `
       <div class="rain-vignette" id="rain-vignette"></div>
+      <div class="announce-bar" id="announce-bar"></div>
 
       <div class="dispatch-overlay hud-interactive" id="dispatch-overlay">
         <div class="dispatch-card">
           <div class="dispatch-eyebrow"><span class="dispatch-dot"></span> İETT • İstanbul Transit Dispatch</div>
           <h1 class="dispatch-title">İstanbul Bus Simulator</h1>
           <p class="dispatch-subtitle">
-            Continuous European &amp; Bosphorus Bridge corridors — Eminönü, Galata, Karaköy, Beşiktaş, Mecidiyeköy, Taksim &amp; Beylerbeyi.
+            Featuring <strong>50H Cebeci Peronlar – Alibeyköy Metro</strong>, the new <strong>Red İETT</strong> livery, European corridors &amp; the 15 Temmuz Bridge.
           </p>
           <div class="dispatch-section">
             <div class="dispatch-label">Select Route (Hat)</div>
@@ -112,6 +129,13 @@ export class HudController {
             <div class="segmented-row">
               <button class="seg-btn active" data-variant="solo">12m Solo Municipal</button>
               <button class="seg-btn" data-variant="articulated">18m Körüklü (Articulated)</button>
+            </div>
+          </div>
+          <div class="dispatch-section">
+            <div class="dispatch-label">Fleet Livery</div>
+            <div class="segmented-row">
+              <button class="seg-btn active" data-livery="red_iett">New Red İETT</button>
+              <button class="seg-btn" data-livery="yellow_iett">Classic Yellow İETT</button>
             </div>
           </div>
           <div class="dispatch-section">
@@ -128,9 +152,9 @@ export class HudController {
             <span><kbd>W</kbd>/<kbd>S</kbd> Drive</span>
             <span><kbd>A</kbd>/<kbd>D</kbd> Steer</span>
             <span><kbd>F</kbd> Doors</span>
+            <span><kbd>K</kbd> Kneel</span>
             <span><kbd>Q</kbd>/<kbd>E</kbd> Signal</span>
             <span><kbd>C</kbd> Camera</span>
-            <span><kbd>H</kbd> Horn</span>
             <span><kbd>F3</kbd> Telemetry</span>
           </div>
         </div>
@@ -141,29 +165,32 @@ export class HudController {
           <div class="dispatch-eyebrow"><span class="dispatch-dot"></span> Shift Completed</div>
           <h2 class="dispatch-title" id="summary-title">Route Summary</h2>
           <div class="summary-grid" id="summary-stats"></div>
-          <button class="start-btn" id="btn-summary-restart">Restart Shift</button>
+          <button class="start-btn" id="btn-summary-return" style="display:none;margin-bottom:8px;">Drive Return Leg</button>
+          <button class="secondary-btn" id="btn-summary-restart">Restart Shift</button>
         </div>
       </div>
 
       <div class="hud-top-left">
         <div class="route-pill">
-          <div class="pill-badge" id="pill-badge">28T</div>
+          <div class="pill-badge" id="pill-badge">50H</div>
+          <div class="gps-arrow" id="gps-arrow">↑</div>
           <div class="pill-main">
             <div class="pill-next-label">
               <span id="pill-stop-count">STOP 1/9</span>
-              <span id="pill-stop-dist">110 m</span>
+              <span id="pill-stop-dist">80 m</span>
             </div>
-            <div class="pill-stop-name" id="pill-stop-name">Eminönü İskele</div>
+            <div class="pill-stop-name" id="pill-stop-name">İBB Cebeci Peronlar</div>
             <div class="pill-progress"><div class="pill-progress-fill" id="pill-progress-fill"></div></div>
           </div>
         </div>
         <div class="status-strip">
           <div class="metric-chip"><span class="k">TIM</span><span class="v good" id="delta-val">00:00</span></div>
-          <div class="metric-chip"><span class="k">PAX</span><span class="v" id="pax-val">14/68</span></div>
+          <div class="metric-chip"><span class="k">PAX</span><span class="v" id="pax-val">16/68</span></div>
           <div class="metric-chip"><span class="k">CMF</span><span class="v good" id="comfort-val">96%</span></div>
           <div class="metric-chip"><span class="k">PTS</span><span class="v" id="score-val">0</span></div>
         </div>
         <div class="status-strip">
+          <span class="alert-chip layover" id="chip-layover"></span>
           <span class="alert-chip duracak" id="chip-duracak">DURACAK</span>
           <span class="alert-chip offroute" id="chip-offroute">OFF ROUTE</span>
           <span class="alert-chip" id="chip-signal"></span>
@@ -175,7 +202,7 @@ export class HudController {
       <div class="hud-top-right">
         <div class="minimap-wrap">
           <canvas id="minimap-canvas" width="210" height="168"></canvas>
-          <div class="minimap-tag">İSTANBUL • BOĞAZ</div>
+          <div class="minimap-tag">İSTANBUL • GPS</div>
         </div>
         <div class="toolbar-row hud-interactive">
           <button class="tool-btn" id="btn-cam" title="Cycle Camera (C)">CAM</button>
@@ -203,6 +230,7 @@ export class HudController {
               <span class="lamp" id="lamp-r">▶</span>
               <span class="lamp" id="lamp-d">DR</span>
               <span class="lamp" id="lamp-p">P</span>
+              <span class="lamp" id="lamp-k">KN</span>
               <span class="lamp" id="lamp-h">HL</span>
               <span class="lamp" id="lamp-w">WP</span>
             </div>
@@ -222,6 +250,8 @@ export class HudController {
         <div class="drawer-group">
           <label>Route (Hat)</label>
           <select class="drawer-select" id="sel-route">
+            <option value="50H" selected>50H — Cebeci Peronlar → Alibeyköy Metro</option>
+            <option value="50H-R">50H — Alibeyköy Metro → Cebeci Peronlar</option>
             <option value="28T">28T — Eminönü → Taksim Express</option>
             <option value="40T">40T — Boğaziçi Bridge Crossing</option>
             <option value="30M">30M — Taksim → Beşiktaş → Şişli</option>
@@ -232,6 +262,13 @@ export class HudController {
           <select class="drawer-select" id="sel-variant">
             <option value="solo">12m Solo Municipal Bus</option>
             <option value="articulated">18m Körüklü (Articulated)</option>
+          </select>
+        </div>
+        <div class="drawer-group">
+          <label>Fleet Livery</label>
+          <select class="drawer-select" id="sel-livery">
+            <option value="red_iett" selected>New Red İETT</option>
+            <option value="yellow_iett">Classic Yellow İETT</option>
           </select>
         </div>
         <div class="drawer-group">
@@ -274,7 +311,8 @@ export class HudController {
             <kbd>W / S</kbd><span>Throttle / Air Brake</span>
             <kbd>Shift</kbd><span>Emergency Brake</span>
             <kbd>A / D</kbd><span>Steering</span>
-            <kbd>F</kbd><span>Open / Close Passenger Doors</span>
+            <kbd>F</kbd><span>Open / Close Bi-Fold Doors</span>
+            <kbd>K</kbd><span>Kneel Air Suspension</span>
             <kbd>Q / E</kbd><span>Left / Right Turn Signal</span>
             <kbd>Space</kbd><span>Parking Handbrake</span>
             <kbd>G</kbd><span>Gear Mode (D / N / R)</span>
@@ -292,8 +330,11 @@ export class HudController {
     this.dispatchOverlay = this.root.querySelector('#dispatch-overlay')!;
     this.summaryOverlay = this.root.querySelector('#summary-overlay')!;
     this.summaryStats = this.root.querySelector('#summary-stats')!;
+    this.summaryReturnBtn = this.root.querySelector('#btn-summary-return')!;
     this.rainVignette = this.root.querySelector('#rain-vignette')!;
+    this.announceBar = this.root.querySelector('#announce-bar')!;
     this.pillBadge = this.root.querySelector('#pill-badge')!;
+    this.gpsArrow = this.root.querySelector('#gps-arrow')!;
     this.pillStopName = this.root.querySelector('#pill-stop-name')!;
     this.pillStopDist = this.root.querySelector('#pill-stop-dist')!;
     this.pillStopCount = this.root.querySelector('#pill-stop-count')!;
@@ -304,6 +345,7 @@ export class HudController {
     this.scoreVal = this.root.querySelector('#score-val')!;
     this.duracakChip = this.root.querySelector('#chip-duracak')!;
     this.offRouteChip = this.root.querySelector('#chip-offroute')!;
+    this.layoverChip = this.root.querySelector('#chip-layover')!;
     this.signalChip = this.root.querySelector('#chip-signal')!;
     this.toastStack = this.root.querySelector('#toast-stack')!;
     this.stopBanner = this.root.querySelector('#stop-banner')!;
@@ -318,6 +360,7 @@ export class HudController {
     this.lampR = this.root.querySelector('#lamp-r')!;
     this.lampD = this.root.querySelector('#lamp-d')!;
     this.lampP = this.root.querySelector('#lamp-p')!;
+    this.lampK = this.root.querySelector('#lamp-k')!;
     this.lampH = this.root.querySelector('#lamp-h')!;
     this.lampW = this.root.querySelector('#lamp-w')!;
     this.minimapCanvas = this.root.querySelector('#minimap-canvas')!;
@@ -346,6 +389,15 @@ export class HudController {
       });
     });
 
+    this.root.querySelectorAll('[data-livery]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedLivery = (btn as HTMLElement).dataset.livery as BusLivery;
+        this.root.querySelectorAll('[data-livery]').forEach((b) => b.classList.toggle('active', b === btn));
+        (this.root.querySelector('#sel-livery') as HTMLSelectElement).value = this.selectedLivery;
+        this.callbacks.onLiveryChange(this.selectedLivery);
+      });
+    });
+
     this.root.querySelectorAll('[data-weather]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.selectedWeather = (btn as HTMLElement).dataset.weather as WeatherPreset;
@@ -359,7 +411,16 @@ export class HudController {
       this.dispatchOverlay.classList.add('hidden');
       this.summaryOverlay.classList.add('hidden');
       this.lastSummaryShown = false;
-      this.callbacks.onStartShift(this.selectedRoute, this.selectedVariant, this.selectedWeather);
+      this.callbacks.onStartShift(this.selectedRoute, this.selectedVariant, this.selectedLivery, this.selectedWeather);
+    });
+
+    this.summaryReturnBtn.addEventListener('click', () => {
+      if (!this.pendingReturnRouteId) return;
+      this.selectedRoute = this.pendingReturnRouteId;
+      (this.root.querySelector('#sel-route') as HTMLSelectElement).value = this.selectedRoute;
+      this.summaryOverlay.classList.add('hidden');
+      this.lastSummaryShown = false;
+      this.callbacks.onRouteChange(this.selectedRoute);
     });
 
     this.root.querySelector('#btn-summary-restart')!.addEventListener('click', () => {
@@ -410,6 +471,10 @@ export class HudController {
       this.selectedVariant = (e.target as HTMLSelectElement).value as BusVariant;
       this.callbacks.onVariantChange(this.selectedVariant);
     });
+    this.root.querySelector('#sel-livery')!.addEventListener('change', (e) => {
+      this.selectedLivery = (e.target as HTMLSelectElement).value as BusLivery;
+      this.callbacks.onLiveryChange(this.selectedLivery);
+    });
     this.root.querySelector('#sel-weather')!.addEventListener('change', (e) => {
       this.selectedWeather = (e.target as HTMLSelectElement).value as WeatherPreset;
       this.callbacks.onWeatherChange(this.selectedWeather);
@@ -441,6 +506,8 @@ export class HudController {
   update(t: HudTelemetry, bus: BusState, lights: TrafficLightState[]): void {
     this.pillBadge.textContent = t.routeCode;
     this.pillBadge.style.background = ROUTES[t.routeId].color;
+    this.pillBadge.style.color = t.routeId.startsWith('50H') ? '#ffffff' : '#101418';
+    this.gpsArrow.textContent = GPS_GLYPHS[t.gpsTurnHint];
     this.pillStopName.textContent = t.nextStopName;
     this.pillStopDist.textContent = t.routeCompleted ? 'DONE' : `${Math.round(t.nextStopDistanceM)} m`;
     this.pillStopCount.textContent = t.routeCompleted ? 'SHIFT COMPLETE' : `STOP ${t.stopIndex + 1}/${t.totalStops}`;
@@ -457,6 +524,12 @@ export class HudController {
     this.comfortVal.className = 'v ' + (t.comfortScore < 65 ? 'bad' : t.comfortScore < 82 ? 'warn' : 'good');
     this.scoreVal.textContent = String(t.totalScore);
 
+    if (t.layoverRemainingSec > 0.2) {
+      this.layoverChip.className = 'alert-chip layover visible';
+      this.layoverChip.textContent = `DEPART ${Math.ceil(t.layoverRemainingSec)}s`;
+    } else {
+      this.layoverChip.className = 'alert-chip layover';
+    }
     this.duracakChip.classList.toggle('visible', t.stopRequested);
     this.offRouteChip.classList.toggle('visible', t.offRoute);
     if (t.upcomingLight) {
@@ -466,8 +539,14 @@ export class HudController {
       this.signalChip.className = 'alert-chip';
     }
 
-    this.rainVignette.classList.toggle('active', t.weather === 'night_rain' && t.cameraMode === 'cockpit');
+    if (t.announcementText) {
+      this.announceBar.textContent = t.announcementText;
+      this.announceBar.classList.add('visible');
+    } else {
+      this.announceBar.classList.remove('visible');
+    }
 
+    this.rainVignette.classList.toggle('active', t.weather === 'night_rain' && t.cameraMode === 'cockpit');
     this.bottomRight.classList.toggle('cockpit-compact', t.cameraMode === 'cockpit');
     this.speedNum.textContent = String(Math.round(Math.abs(t.speedKmh)));
     this.gearBox.textContent = t.gearMode === 'D' ? `D${Math.max(1, t.gear)}` : t.gearMode;
@@ -478,6 +557,7 @@ export class HudController {
     this.lampR.className = 'lamp' + (t.signal === 'right' || t.signal === 'hazard' ? ' on-green' : '');
     this.lampD.className = 'lamp' + (t.doorsOpen ? ' on-red' : '');
     this.lampP.className = 'lamp' + (t.handbrake ? ' on-red' : '');
+    this.lampK.className = 'lamp' + (t.kneeling ? ' on-amber' : '');
     this.lampH.className = 'lamp' + (t.headlights ? ' on-blue' : '');
     this.lampW.className = 'lamp' + (t.wipersOn ? ' on-amber' : '');
 
@@ -499,7 +579,12 @@ export class HudController {
 
     if (t.summary && !this.lastSummaryShown) {
       this.lastSummaryShown = true;
+      this.pendingReturnRouteId = t.summary.returnRouteId;
       (this.root.querySelector('#summary-title') as HTMLElement).textContent = `Line ${t.summary.routeCode} Finished`;
+      this.summaryReturnBtn.style.display = this.pendingReturnRouteId ? 'block' : 'none';
+      if (this.pendingReturnRouteId) {
+        this.summaryReturnBtn.textContent = `Drive Return: ${ROUTES[this.pendingReturnRouteId].destination}`;
+      }
       this.summaryStats.innerHTML = `
         <div class="summary-stat"><div class="k">Total Score</div><div class="v">${t.summary.score}</div></div>
         <div class="summary-stat"><div class="k">Stops Served</div><div class="v">${t.summary.stopsServed}/${t.summary.totalStops}</div></div>
@@ -514,39 +599,61 @@ export class HudController {
     this.drawMinimap(t, bus, lights);
   }
 
+  /** Dynamic route-aware minimap auto-framing cleanly for both 50H and Bosphorus routes. */
   private drawMinimap(t: HudTelemetry, bus: BusState, lights: TrafficLightState[]): void {
     const ctx = this.minimapCtx;
     const W = this.minimapCanvas.width;
     const H = this.minimapCanvas.height;
-    const minX = -860;
-    const maxX = 1280;
-    const minZ = -980;
-    const maxZ = 340;
-    const toX = (wx: number) => ((wx - minX) / (maxX - minX)) * W;
-    const toY = (wz: number) => ((wz - minZ) / (maxZ - minZ)) * H;
+
+    const routeSet = new Set(ROUTES[t.routeId].segments);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const segId of routeSet) {
+      for (const f of this.network.getSegment(segId).samples) {
+        if (f.position.x < minX) minX = f.position.x;
+        if (f.position.x > maxX) maxX = f.position.x;
+        if (f.position.z < minZ) minZ = f.position.z;
+        if (f.position.z > maxZ) maxZ = f.position.z;
+      }
+    }
+    const pad = 160;
+    minX -= pad;
+    maxX += pad;
+    minZ -= pad;
+    maxZ += pad;
+
+    const spanX = maxX - minX;
+    const spanZ = maxZ - minZ;
+    const scale = Math.min(W / spanX, H / spanZ);
+    const ox = (W - spanX * scale) * 0.5;
+    const oz = (H - spanZ * scale) * 0.5;
+    const toX = (wx: number) => ox + (wx - minX) * scale;
+    const toY = (wz: number) => oz + (wz - minZ) * scale;
 
     ctx.fillStyle = '#182028';
     ctx.fillRect(0, 0, W, H);
 
+    // Bosphorus Strait & Golden Horn backdrop
     ctx.fillStyle = '#0e3652';
     ctx.beginPath();
-    ctx.moveTo(toX(270), toY(-980));
-    ctx.lineTo(toX(840), toY(-980));
-    ctx.lineTo(toX(880), toY(340));
-    ctx.lineTo(toX(140), toY(340));
+    ctx.moveTo(toX(270), toY(-1200));
+    ctx.lineTo(toX(860), toY(-1200));
+    ctx.lineTo(toX(880), toY(360));
+    ctx.lineTo(toX(140), toY(360));
     ctx.lineTo(toX(100), toY(-100));
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(toX(-860), toY(15));
+    ctx.moveTo(toX(-880), toY(15));
     ctx.lineTo(toX(150), toY(10));
     ctx.lineTo(toX(150), toY(195));
-    ctx.lineTo(toX(-860), toY(195));
+    ctx.lineTo(toX(-880), toY(195));
     ctx.closePath();
     ctx.fill();
 
-    const routeSet = new Set(ROUTES[t.routeId].segments);
     for (const seg of this.network.getAllSegments()) {
       const active = routeSet.has(seg.def.id);
       ctx.beginPath();
@@ -554,17 +661,18 @@ export class HudController {
         if (idx === 0) ctx.moveTo(toX(f.position.x), toY(f.position.z));
         else ctx.lineTo(toX(f.position.x), toY(f.position.z));
       });
-      ctx.strokeStyle = active ? ROUTES[t.routeId].color : 'rgba(180,195,210,0.38)';
-      ctx.lineWidth = active ? 3.2 : 1.7;
+      ctx.strokeStyle = active ? ROUTES[t.routeId].color : 'rgba(180,195,210,0.3)';
+      ctx.lineWidth = active ? 3.4 : 1.4;
       ctx.stroke();
     }
 
     const nextStopId = ROUTES[t.routeId].stops[t.stopIndex];
     for (const stop of BUS_STOPS) {
+      if (!stop.routes.includes(t.routeId)) continue;
       const f = this.network.sampleFrame(stop.segmentId, stop.s, 0);
       const isNext = stop.id === nextStopId;
       ctx.beginPath();
-      ctx.arc(toX(f.position.x), toY(f.position.z), isNext ? 4.4 : 2.2, 0, Math.PI * 2);
+      ctx.arc(toX(f.position.x), toY(f.position.z), isNext ? 4.4 : 2.3, 0, Math.PI * 2);
       ctx.fillStyle = isNext ? '#ff4d4f' : '#ffffff';
       ctx.fill();
     }
@@ -577,9 +685,9 @@ export class HudController {
     ctx.save();
     ctx.translate(toX(bus.position.x), toY(bus.position.z));
     ctx.rotate(-bus.yaw + Math.PI);
-    ctx.fillStyle = '#f4be17';
-    ctx.strokeStyle = '#0a0d12';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = bus.livery === 'red_iett' ? '#e63946' : '#f4be17';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.moveTo(0, -7);
     ctx.lineTo(5, 5);

@@ -29,7 +29,13 @@ export class Landmarks {
     this.addTaksimLandmarks(-385, -425);
     this.addClockTower(-40, -305);
 
+    // 50H Terminals: İBB Cebeci Peronlar & Alibeyköy M7 Metro Station/Viaduct
+    this.addCebeciTerminal(network, textures);
+    this.addAlibeykoyMetroStation(network, textures);
+
     // Overhead Turkish Karayolları gantry signs
+    this.addOverheadGantry(network, textures, 'sultangazi_cebeci_cad', 140, 'SULTANGAZİ • CEBECİ', '50H ALİBEYKÖY METRO ▲', '#154d8a');
+    this.addOverheadGantry(network, textures, 'alibeykoy_arterial', 175, 'ALİBEYKÖY METRO', 'M7 MAHMUTBEY — YILDIZ ▲', '#155c3c');
     this.addOverheadGantry(network, textures, 'eminonu_sahil', 190, 'GALATA KÖPRÜSÜ', 'KARAKÖY  •  TAKSİM  ▲', '#155c3c');
     this.addOverheadGantry(network, textures, 'karakoy_kabatas', 210, 'KABATAŞ  •  BEŞİKTAŞ', 'DOLMABAHÇE SAHİL  ▲', '#154d8a');
     this.addOverheadGantry(network, textures, 'dolmabahce_besiktas', 300, 'BOĞAZİÇİ KÖPRÜSÜ', 'ASYA / BEYLERBEYİ  ↗', '#155c3c');
@@ -178,6 +184,94 @@ export class Landmarks {
     const t3 = new THREE.Mesh(new THREE.BoxGeometry(3.6, 8, 3.6), mat);
     t3.position.y = 25;
     g.add(t1, t2, t3);
+    this.group.add(g);
+  }
+
+  /** İBB Cebeci Peronlar bus terminal canopy, dispatcher booth & platform pylons. */
+  private addCebeciTerminal(network: RoadNetwork, textures: ProceduralTextures): void {
+    const f = network.sampleFrame('cebeci_peronlar_loop', 148, 13.5);
+    const g = new THREE.Group();
+    g.position.set(f.position.x, f.position.y + 0.2, f.position.z);
+    g.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a313a, roughness: 0.48, metalness: 0.65 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xb91c28, roughness: 0.38 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xebedf0, roughness: 0.6 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x9ecbe6, roughness: 0.14, transparent: true, opacity: 0.42 });
+
+    // Wide terminal canopy roof over platforms
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(10, 0.55, 34), steelMat);
+    canopy.position.set(-2.5, 4.9, 0);
+    canopy.castShadow = true;
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.9, 34.2), redMat);
+    fascia.position.set(-2.5, 5.45, 0);
+    g.add(canopy, fascia);
+
+    for (const pz of [-13, -4, 5, 13]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 5.0, 8), steelMat);
+      col.position.set(-4.5, 2.5, pz);
+      g.add(col);
+    }
+
+    // Dispatcher booth
+    const booth = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.0, 5.5), whiteMat);
+    booth.position.set(-5.2, 1.5, -10);
+    const boothGlass = new THREE.Mesh(new THREE.BoxGeometry(4.3, 1.2, 4.2), glassMat);
+    boothGlass.position.set(-5.2, 2.0, -10);
+    g.add(booth, boothGlass);
+
+    // Terminal illuminated sign
+    const signTex = textures.getGantrySignTexture('İBB CEBECİ PERONLAR', 'PERON 1  •  50H', '#154d8a');
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 1.9, 9.2),
+      new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.35 }),
+    );
+    board.position.set(2.65, 5.6, 0);
+    g.add(board);
+
+    this.group.add(g);
+  }
+
+  /** Alibeyköy M7 Metro Station hall, pink M7 pylon & elevated concrete viaduct. */
+  private addAlibeykoyMetroStation(network: RoadNetwork, textures: ProceduralTextures): void {
+    const f = network.sampleFrame('alibeykoy_metro_loop', 120, 16.5);
+    const g = new THREE.Group();
+    g.position.set(f.position.x, f.position.y, f.position.z);
+    g.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.85 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x8cc3e8, roughness: 0.14, transparent: true, opacity: 0.55 });
+    const m7Mat = new THREE.MeshStandardMaterial({ color: 0xd9387a, roughness: 0.35, emissive: 0xd9387a, emissiveIntensity: 0.3 });
+
+    // Elevated metro viaduct deck & piers
+    const viaduct = new THREE.Mesh(new THREE.BoxGeometry(11, 1.8, 120), concreteMat);
+    viaduct.position.set(-10, 11.5, 0);
+    viaduct.castShadow = true;
+    g.add(viaduct);
+    for (const pz of [-42, -14, 14, 42]) {
+      const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 18, 8), concreteMat);
+      pier.position.set(-10, 2.5, pz);
+      g.add(pier);
+    }
+
+    // Station glass concourse hall
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(13, 5.4, 38), glassMat);
+    hall.position.set(-10, 14.8, 0);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(14.5, 0.7, 40), concreteMat);
+    roof.position.set(-10, 17.8, 0);
+    g.add(hall, roof);
+
+    // Tall M7 Metro totem pylon
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 10.5, 2.6), m7Mat);
+    pylon.position.set(-1.5, 5.2, 8);
+    const signTex = textures.getGantrySignTexture('ALİBEYKÖY METRO', 'M7  •  50H PERON', '#155c3c');
+    const signBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 2.1, 10.5),
+      new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.38 }),
+    );
+    signBoard.position.set(-2.5, 13.8, 0);
+    g.add(pylon, signBoard);
+
     this.group.add(g);
   }
 

@@ -251,10 +251,45 @@ export class RoadGeometry {
 
     this.buildAllSegments();
     this.buildJunctionAprons();
+    this.buildManholeCovers(textures);
     this.buildStopBays();
     this.buildCrosswalks();
     this.buildBosphorusBridgeStructure();
     this.buildGalataBridgeStructure();
+  }
+
+  /** Instanced cast-iron İSKİ manhole covers flush on urban asphalt. */
+  private buildManholeCovers(textures: ProceduralTextures): void {
+    const mats: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+    for (const seg of this.network.getAllSegments()) {
+      if (seg.def.bridgeType) continue;
+      for (let s = 38; s < seg.length - 30; s += 78) {
+        const lat = seg.def.laneWidth * 0.85;
+        const f = this.network.sampleFrame(seg.def.id, s, lat);
+        dummy.position.set(f.position.x, f.position.y + 0.032, f.position.z);
+        dummy.rotation.set(-Math.PI * 0.5, 0, Math.atan2(f.tangent.x, f.tangent.z));
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        mats.push(dummy.matrix.clone());
+      }
+    }
+    if (mats.length === 0) return;
+    const mh = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(0.46, 12),
+      new THREE.MeshStandardMaterial({
+        map: textures.manholeMap,
+        roughness: 0.55,
+        metalness: 0.72,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+      mats.length,
+    );
+    mats.forEach((m, i) => mh.setMatrixAt(i, m));
+    mh.instanceMatrix.needsUpdate = true;
+    this.group.add(mh);
   }
 
   private buildAllSegments(): void {

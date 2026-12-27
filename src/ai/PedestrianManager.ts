@@ -56,7 +56,14 @@ export class PedestrianManager {
       }
     }
 
-    const strollSegs = ['eminonu_sahil', 'karakoy_kabatas', 'dolmabahce_besiktas', 'mecidiyekoy_sisli'];
+    const strollSegs = [
+      'sultangazi_cebeci_cad',
+      'alibeykoy_arterial',
+      'eminonu_sahil',
+      'karakoy_kabatas',
+      'dolmabahce_besiktas',
+      'mecidiyekoy_sisli',
+    ];
     for (const segId of strollSegs) {
       const seg = network.getSegment(segId);
       for (let i = 0; i < 6; i++) {
@@ -86,14 +93,14 @@ export class PedestrianManager {
     return this.pedestrians.length;
   }
 
+  private readonly tmpMidDoor = new THREE.Vector3();
+
   update(dt: number, elapsed: number, bus: BusState): void {
-    // True right-hand kerbside front passenger door (+yawRight * 1.35 + yawForward * 4.0)
+    // True right-hand kerbside doors: front boarding (+fwd*4.0), mid alighting (+fwd*0.2)
     yawForward(bus.yaw, this.tmpFwd);
     yawRight(bus.yaw, this.tmpRight);
-    this.tmpDoor
-      .copy(bus.position)
-      .addScaledVector(this.tmpRight, 1.35)
-      .addScaledVector(this.tmpFwd, 4.0);
+    this.tmpDoor.copy(bus.position).addScaledVector(this.tmpRight, 1.35).addScaledVector(this.tmpFwd, 4.0);
+    this.tmpMidDoor.copy(bus.position).addScaledVector(this.tmpRight, 1.45).addScaledVector(this.tmpFwd, 0.2);
 
     for (const p of this.pedestrians) {
       if (p.isStroller && p.segmentId && p.s !== undefined && p.dir && p.lat !== undefined) {
@@ -107,14 +114,19 @@ export class PedestrianManager {
           f.position.y + 0.22 + Math.abs(Math.sin(elapsed * 5.2 + p.phase)) * 0.06,
           f.position.z,
         );
+        p.mesh.rotation.z = Math.sin(elapsed * 5.2 + p.phase) * 0.04;
       } else {
         const distToDoor = p.basePos.distanceTo(this.tmpDoor);
-        if (bus.doorsOpen && Math.abs(bus.speed) < 0.8 && distToDoor < 10.5) {
-          p.mesh.position.lerp(this.tmpDoor, Math.min(1, dt * 1.5));
-          p.mesh.position.y = p.basePos.y + Math.abs(Math.sin(elapsed * 6 + p.phase)) * 0.05;
+        if (bus.doorsOpen && Math.abs(bus.speed) < 0.8 && distToDoor < 11.5) {
+          // Alternate boarding toward front door & subtle alighting sway near mid door
+          const target = Math.floor(p.phase) % 3 === 0 ? this.tmpMidDoor : this.tmpDoor;
+          p.mesh.position.lerp(target, Math.min(1, dt * 1.4));
+          p.mesh.position.y = p.basePos.y + Math.abs(Math.sin(elapsed * 6 + p.phase)) * 0.055;
+          p.mesh.rotation.z = Math.sin(elapsed * 6 + p.phase) * 0.05;
         } else {
           p.mesh.position.lerp(p.basePos, Math.min(1, dt * 2.0));
           p.mesh.position.y = p.basePos.y + Math.sin(elapsed * 1.8 + p.phase) * 0.02;
+          p.mesh.rotation.z = 0;
         }
       }
     }

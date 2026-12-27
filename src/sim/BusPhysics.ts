@@ -78,6 +78,7 @@ export class BusPhysics {
 
     return {
       variant,
+      livery: 'red_iett',
       position: frame.position.clone(),
       yaw,
       pitch: -Math.atan(frame.slope),
@@ -99,6 +100,8 @@ export class BusPhysics {
       retarderLevel: 0,
       handbrake: false,
       hillHold: false,
+      kneeling: false,
+      kneelProgress: 0,
       doorsOpen: false,
       doorProgress: 0,
       signal: 'off',
@@ -109,6 +112,8 @@ export class BusPhysics {
       hornActive: false,
       throttlePedal: 0,
       brakePedal: 0,
+      cabinSwayX: 0,
+      cabinSwayZ: 0,
       trailerYaw: yaw,
       trailerPitch: -Math.atan(frame.slope),
       hitchAngle: 0,
@@ -157,9 +162,13 @@ export class BusPhysics {
     st.doorProgress = 0;
     st.handbrake = false;
     st.hillHold = false;
+    st.kneeling = false;
+    st.kneelProgress = 0;
     st.signal = 'off';
     st.throttlePedal = 0;
     st.brakePedal = 0;
+    st.cabinSwayX = 0;
+    st.cabinSwayZ = 0;
     st.trailerYaw = yaw;
     st.trailerPitch = st.pitch;
     st.hitchAngle = 0;
@@ -237,11 +246,15 @@ export class BusPhysics {
     const mass = isArtic ? 19500 : 13200;
     const wheelbase = isArtic ? 5.65 : 5.95;
 
-    // 1) Pneumatic door animation
+    // 1) Pneumatic door animation & kerbside air-suspension kneeling
     const doorTarget = s.doorsOpen ? 1 : 0;
     const doorRate = 1 / 0.85;
     if (s.doorProgress < doorTarget) s.doorProgress = Math.min(doorTarget, s.doorProgress + dt * doorRate);
     else if (s.doorProgress > doorTarget) s.doorProgress = Math.max(doorTarget, s.doorProgress - dt * doorRate);
+
+    const kneelTarget = (s.kneeling || (s.doorsOpen && Math.abs(s.speed) < 0.5)) && Math.abs(s.speed) < 1.2 ? 1 : 0;
+    if (Math.abs(s.speed) > 2.2) s.kneeling = false;
+    s.kneelProgress = THREE.MathUtils.lerp(s.kneelProgress, kneelTarget, Math.min(1, dt * 3.2));
 
     // 2) Windshield wiper cycle
     if (s.wipersOn || (s.wiperPhase % (Math.PI * 2)) > 0.08) {
@@ -430,8 +443,11 @@ export class BusPhysics {
 
     // 10) Spring-damper suspension (pitch, roll, heave)
     const targetPitch = THREE.MathUtils.clamp(-s.acceleration * 0.011, -0.052, 0.042);
-    const targetRoll = THREE.MathUtils.clamp(s.lateralAccel * 0.016, -0.065, 0.065);
-    const roadBump = Math.sin(s.wheelRotation * 0.42) * Math.min(0.011, speedAbs * 0.0007);
+    const targetRoll = THREE.MathUtils.clamp(s.lateralAccel * 0.016, -0.065, 0.065) - s.kneelProgress * 0.036;
+    const roadBump = Math.sin(s.wheelRotation * 0.42) * Math.min(0.011, speedAbs * 0.0007) - s.kneelProgress * 0.09;
+
+    s.cabinSwayX = THREE.MathUtils.lerp(s.cabinSwayX, THREE.MathUtils.clamp(s.lateralAccel * 0.05, -0.22, 0.22), Math.min(1, dt * 7));
+    s.cabinSwayZ = THREE.MathUtils.lerp(s.cabinSwayZ, THREE.MathUtils.clamp(-s.acceleration * 0.045, -0.24, 0.24), Math.min(1, dt * 7));
 
     s.suspPitchVel += ((targetPitch - s.suspPitchOffset) * 34 - s.suspPitchVel * 7.6) * dt;
     s.suspPitchOffset += s.suspPitchVel * dt;

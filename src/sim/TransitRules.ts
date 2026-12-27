@@ -1,6 +1,7 @@
 import type {
   BoardingInfo,
   BusState,
+  GpsTurnHint,
   RouteDef,
   RouteId,
   ShiftSummary,
@@ -8,19 +9,20 @@ import type {
   TrafficLightState,
   TransitEventToast,
 } from '../types';
-import { computeRouteSchedule, getBusStopById, getRouteDistanceAt, ROUTES } from './RouteDefinitions';
+import { computeRouteSchedule, getBusStopById, getRouteDirection, getRouteDistanceAt, ROUTES } from './RouteDefinitions';
 import type { RoadNetwork } from '../world/RoadNetwork';
 
 export interface TransitCallbacks {
   onFareBeep?: () => void;
   onStopRequestBell?: () => void;
+  onAnnouncement?: () => void;
 }
 
 const FARE_FULL = 20.0;
 const FARE_STUDENT = 9.76;
 
 export class TransitRules {
-  route: RouteDef = ROUTES['28T'];
+  route: RouteDef = ROUTES['50H'];
   schedule: number[] = [];
   stopIndex = 0;
   routeCompleted = false;
@@ -38,6 +40,9 @@ export class TransitRules {
   boarding: BoardingInfo | null = null;
   stopRequested = false;
   offRoute = false;
+  layoverRemainingSec = 0;
+  announcementText: string | null = null;
+  gpsTurnHint: GpsTurnHint = 'straight';
   upcomingLight: { color: TrafficLightColor; remaining: number; distance: number } | null = null;
   toasts: TransitEventToast[] = [];
   summary: ShiftSummary | null = null;
@@ -57,9 +62,11 @@ export class TransitRules {
   private passedRedIds = new Set<string>();
   private stopLeftSignalUsed = false;
   private requestedForStopIdx = -1;
+  private announcedForStopIdx = -1;
+  private announcementTimer = 0;
 
   constructor(private readonly network: RoadNetwork, private readonly callbacks: TransitCallbacks = {}) {
-    this.schedule = computeRouteSchedule('28T', network);
+    this.schedule = computeRouteSchedule('50H', network);
   }
 
   startRoute(routeId: RouteId, variant: 'solo' | 'articulated'): void {
@@ -68,7 +75,7 @@ export class TransitRules {
     this.stopIndex = 0;
     this.routeCompleted = false;
     this.shiftTimeSec = 0;
-    this.passengers = variant === 'articulated' ? 22 : 14;
+    this.passengers = variant === 'articulated' ? 24 : 16;
     this.passengersCarried = this.passengers;
     this.revenue = 0;
     this.stopsServed = 0;
@@ -87,6 +94,11 @@ export class TransitRules {
     this.lastFare = null;
     this.stopRequested = false;
     this.requestedForStopIdx = -1;
+    this.announcedForStopIdx = -1;
+    this.announcementText = null;
+    this.announcementTimer = 0;
+    this.layoverRemainingSec = this.route.layoverSec ?? 0;
+    this.gpsTurnHint = 'straight';
     this.offRoute = false;
     this.summary = null;
     this.passedRedIds.clear();
@@ -112,22 +124,41 @@ export class TransitRules {
   }
 
   pushToast(text: string, delta: string | undefined, tone: TransitEventToast['tone']): void {
-    this.toasts.unshift({
-      id: this.toastId++,
-      text,
-      delta,
-      tone,
-      expiresAt: this.shiftTimeSec + 4.2,
-    });
+    this.toasts.unshift({ id: this.toastId++, text, delta, tone, expiresAt: this.shiftTimeSec + 4.2 });
     if (this.toasts.length > 4) this.toasts.length = 4;
+  }
+
+  private computeGpsHint(bus: BusState, nextStopDistM: number): GpsTurnHint {
+    if (this.routeCompleted || nextStopDistM < 28) return 'arrive';
+    const segIdx = this.route.segments.indexOf(bus.currentSegmentId);
+    if (segIdx < 0 || segIdx >= this.route.segments.length - 1) return 'straight';
+    const seg = this.network.getSegment(bus.currentSegmentId);
+    const dir = getRouteDirection(this.route, segIdx);
+    const distToEnd = dir === 1 ? seg.length - bus.currentS : bus.currentS;
+    if (distToEnd > 85) return 'straight';
+
+    const nextId = this.route.segments[segIdx + 1];
+    const nextDir = getRouteDirection(this.route, segIdx + 1);
+    const nextSeg = this.network.getSegment(nextId);
+    const curFrame = this.network.sampleFrame(bus.currentSegmentId, dir === 1 ? seg.length : 0, 0);
+    const nxtFrame = this.network.sampleFrame(nextId, nextDir === 1 ? 0 : nextSeg.length, 0);
+    const t1 = dir === 1 ? curFrame.tangent : curFrame.tangent.clone().negate();
+    const t2 = nextDir === 1 ? nxtFrame.tangent : nxtFrame.tangent.clone().negate();
+    const crossY = t1.x * t2.z - t1.z * t2.x;
+    if (crossY > 0.25) return 'right';
+    if (crossY < -0.25) return 'left';
+    return 'straight';
   }
 
   private finalizeShift(): void {
     this.routeCompleted = true;
     this.stopRequested = false;
     this.boarding = null;
+    this.announcementText = null;
     this.summary = {
+      routeId: this.route.id,
       routeCode: this.route.code,
+      returnRouteId: this.route.returnRouteId,
       score: Math.round(this.totalScore),
       stopsServed: this.stopsServed,
       stopsMissed: this.stopsMissed,
@@ -148,9 +179,13 @@ export class TransitRules {
     this.swerveCooldown = Math.max(0, this.swerveCooldown - dt);
     this.speedPenaltyCooldown = Math.max(0, this.speedPenaltyCooldown - dt);
     this.collisionCooldown = Math.max(0, this.collisionCooldown - dt);
+    if (this.layoverRemainingSec > 0) this.layoverRemainingSec = Math.max(0, this.layoverRemainingSec - dt);
+    if (this.announcementTimer > 0) {
+      this.announcementTimer -= dt;
+      if (this.announcementTimer <= 0) this.announcementText = null;
+    }
     this.toasts = this.toasts.filter((t) => t.expiresAt > this.shiftTimeSec);
 
-    // 1) Comfort penalties (harsh braking & sharp swerving)
     if (bus.acceleration < -4.4 && bus.speedKmh > 6 && this.harshBrakeCooldown <= 0) {
       this.comfortScore = Math.max(10, this.comfortScore - 6);
       this.totalScore -= 25;
@@ -165,7 +200,6 @@ export class TransitRules {
       this.comfortScore = Math.min(100, this.comfortScore + dt * 0.4);
     }
 
-    // 2) Collision penalty
     if (bus.lastImpact > 1.2 && this.collisionCooldown <= 0) {
       this.comfortScore = Math.max(5, this.comfortScore - 10);
       this.disciplineScore = Math.max(5, this.disciplineScore - 10);
@@ -174,7 +208,6 @@ export class TransitRules {
       this.collisionCooldown = 2.0;
     }
 
-    // 3) Speed limit discipline
     if (Math.abs(bus.speedKmh) > bus.speedLimitKmh + 8 && this.speedPenaltyCooldown <= 0) {
       this.disciplineScore = Math.max(10, this.disciplineScore - 5);
       this.totalScore -= 20;
@@ -182,7 +215,6 @@ export class TransitRules {
       this.speedPenaltyCooldown = 5.0;
     }
 
-    // 4) Traffic light HUD indicator & red-light discipline
     this.upcomingLight = null;
     for (const tl of lights) {
       if (tl.def.segmentId !== bus.currentSegmentId || bus.travelSign !== 1) continue;
@@ -200,10 +232,8 @@ export class TransitRules {
       }
     }
 
-    // 5) Off-route check
     this.offRoute = !this.route.segments.includes(bus.currentSegmentId);
 
-    // 6) Stop tracking, DURACAK request, boarding/alighting & Istanbulkart fares
     let nextStopName = 'Terminus Complete';
     let nextStopDistM = 0;
     this.stopBanner = null;
@@ -218,22 +248,24 @@ export class TransitRules {
       if (busRouteDist !== null && stopRouteDist !== null) {
         nextStopDistM = Math.max(0, stopRouteDist - busRouteDist);
       } else {
-        const stopFrame = this.network.sampleFrame(
-          stop.segmentId,
-          stop.s,
-          stop.direction * (this.network.getSegment(stop.segmentId).halfWidth - 1.9),
-        );
+        const stopFrame = this.network.sampleFrame(stop.segmentId, stop.s, stop.direction * (this.network.getSegment(stop.segmentId).halfWidth - 1.9));
         nextStopDistM = Math.hypot(bus.position.x - stopFrame.position.x, bus.position.z - stopFrame.position.z);
       }
 
-      // Trigger DURACAK stop-request bell when approaching a stop
+      // Next-stop announcement ("Sıradaki Durak: ...")
+      if (nextStopDistM > 15 && nextStopDistM < 125 && this.announcedForStopIdx !== this.stopIndex) {
+        this.announcedForStopIdx = this.stopIndex;
+        this.announcementText = `Sıradaki Durak: ${stop.name}`;
+        this.announcementTimer = 4.6;
+        this.callbacks.onAnnouncement?.();
+      }
+
       if (nextStopDistM > 12 && nextStopDistM < 82 && this.requestedForStopIdx !== this.stopIndex && this.passengers > 0) {
         this.requestedForStopIdx = this.stopIndex;
         this.stopRequested = true;
         this.callbacks.onStopRequestBell?.();
       }
 
-      // Auto-skip missed stop if driver drives well past it
       if (busRouteDist !== null && stopRouteDist !== null && busRouteDist - stopRouteDist > 42 && !this.boardingActive) {
         this.stopsMissed++;
         this.disciplineScore = Math.max(0, this.disciplineScore - 8);
@@ -245,7 +277,6 @@ export class TransitRules {
         return { nextStopName, nextStopDistM: 0 };
       }
 
-      // Signal reward when pulling out with left blinker
       if (bus.signal === 'left' && !this.stopLeftSignalUsed && nextStopDistM < 22 && bus.speed > 1.5) {
         this.stopLeftSignalUsed = true;
         this.totalScore += 20;
@@ -253,7 +284,7 @@ export class TransitRules {
       }
 
       const deltaS = Math.abs(bus.currentS - stop.s);
-      const inZone = bus.currentSegmentId === stop.segmentId && deltaS < 15.5;
+      const inZone = bus.currentSegmentId === stop.segmentId && deltaS < 16;
       const curbTarget = stop.direction * (this.network.getSegment(stop.segmentId).halfWidth - 1.9);
       const curbAlign = Math.abs(bus.lateralOffset - curbTarget);
 
@@ -275,7 +306,7 @@ export class TransitRules {
           }
 
           this.boardingStepTimer += dt;
-          if (this.boardingStepTimer >= 0.42) {
+          if (this.boardingStepTimer >= 0.4) {
             this.boardingStepTimer = 0;
             if (this.alightRemaining > 0) {
               this.alightRemaining--;
@@ -316,7 +347,6 @@ export class TransitRules {
             : `${stop.name} • Off: ${this.alightRemaining}  On: ${this.boardRemaining}`;
         }
       } else if (this.boardingActive && this.boardingStopAwarded) {
-        // Departed cleanly after completing boarding
         this.boardingActive = false;
         this.stopIndex++;
         this.stopLeftSignalUsed = false;
@@ -324,6 +354,7 @@ export class TransitRules {
       }
     }
 
+    this.gpsTurnHint = this.computeGpsHint(bus, nextStopDistM);
     return { nextStopName, nextStopDistM };
   }
 }

@@ -36,7 +36,53 @@ export class CityProps {
     this.buildDistrictBuildings(network, textures);
     this.buildTreesAndLamps(network);
     this.buildBusStops(network, textures);
+    this.buildStreetProps(network);
     this.buildTrafficLightGantries(network);
+  }
+
+  /** Instanced Istanbul curbside bollards & trash bins around stops. */
+  private buildStreetProps(network: RoadNetwork): void {
+    const bollardMats: THREE.Matrix4[] = [];
+    const binMats: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+
+    for (const stop of BUS_STOPS) {
+      const seg = network.getSegment(stop.segmentId);
+      for (const ds of [-11, -7, 7, 11]) {
+        const f = network.sampleFrame(stop.segmentId, stop.s + ds, stop.direction * (seg.halfWidth + 0.55));
+        dummy.position.set(f.position.x, f.position.y + 0.62, f.position.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        bollardMats.push(dummy.matrix.clone());
+      }
+      const fb = network.sampleFrame(stop.segmentId, stop.s - 4.8, stop.direction * (seg.halfWidth + 2.3));
+      dummy.position.set(fb.position.x, fb.position.y + 0.65, fb.position.z);
+      dummy.updateMatrix();
+      binMats.push(dummy.matrix.clone());
+    }
+
+    if (bollardMats.length > 0) {
+      const bMesh = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.08, 0.1, 0.85, 6),
+        new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.5, metalness: 0.65 }),
+        bollardMats.length,
+      );
+      bollardMats.forEach((m, i) => bMesh.setMatrixAt(i, m));
+      bMesh.instanceMatrix.needsUpdate = true;
+      this.group.add(bMesh);
+    }
+
+    if (binMats.length > 0) {
+      const tMesh = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.24, 0.2, 0.86, 8),
+        new THREE.MeshStandardMaterial({ color: 0x265c8a, roughness: 0.55 }),
+        binMats.length,
+      );
+      binMats.forEach((m, i) => tMesh.setMatrixAt(i, m));
+      tMesh.instanceMatrix.needsUpdate = true;
+      this.group.add(tMesh);
+    }
   }
 
   private buildDistrictBuildings(network: RoadNetwork, textures: ProceduralTextures): void {
@@ -54,6 +100,8 @@ export class CityProps {
 
     for (const seg of network.getAllSegments()) {
       if (seg.def.bridgeType) continue;
+      // Keep terminal canopies clear of adjacent building walls
+      if (seg.def.id === 'cebeci_peronlar_loop' || seg.def.id === 'alibeykoy_metro_loop') continue;
       const key = mapDistrict(seg.def.district);
       const step = seg.def.district === 'modern' ? 30 : 23;
 
@@ -183,6 +231,9 @@ export class CityProps {
         const f = network.sampleFrame(seg.def.id, s, 0);
         for (const side of [-1, 1] as const) {
           if (rng() > 0.72) continue;
+          // Keep bus stop shelters and terminal signage completely unobstructed by trees
+          const nearStop = BUS_STOPS.some((st) => st.segmentId === seg.def.id && Math.abs(st.s - s) < 26);
+          if (nearStop) continue;
           const lat = side * (hw + seg.def.sidewalkWidth - 0.8);
           const tx = f.position.x + f.right.x * lat;
           const tz = f.position.z + f.right.z * lat;

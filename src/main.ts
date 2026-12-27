@@ -8,7 +8,7 @@ import { AtmosphereManager } from './env/AtmosphereManager';
 import { BusPhysics } from './sim/BusPhysics';
 import { ROUTES } from './sim/RouteDefinitions';
 import { TransitRules } from './sim/TransitRules';
-import type { BusVariant, GraphicsQuality, HudTelemetry, InputState, RouteId, WeatherPreset } from './types';
+import type { BusLivery, BusVariant, GraphicsQuality, HudTelemetry, InputState, RouteId, WeatherPreset } from './types';
 import { DebugOverlay } from './ui/DebugOverlay';
 import { HudController } from './ui/HudController';
 import { BusModel } from './vehicle/BusModel';
@@ -46,7 +46,7 @@ class IstanbulBusApp {
 
   private readonly keys = new Set<string>();
   private shiftStarted = false;
-  private activeRouteId: RouteId = '28T';
+  private activeRouteId: RouteId = '50H';
   private quality: GraphicsQuality = 'high';
   private accumulator = 0;
   private lastTime = performance.now();
@@ -87,7 +87,7 @@ class IstanbulBusApp {
     this.physics.setAirBrakeCallback((intensity) => this.audio.playAirBrakeHiss(intensity));
     this.physics.setCollisionCallback((speed) => this.audio.playCollisionThud(speed));
 
-    this.busModel = new BusModel('solo', '28T', ROUTES['28T'].destination);
+    this.busModel = new BusModel('solo', '50H', ROUTES['50H'].destination, 'red_iett');
     this.scene.add(this.busModel.root);
 
     this.cameraCtrl = new CameraController(this.camera, this.busModel, canvas, (x, z) => this.terrainWater.getHeightAt(x, z));
@@ -100,18 +100,20 @@ class IstanbulBusApp {
     this.rules = new TransitRules(this.network, {
       onFareBeep: () => this.audio.playIstanbulkartBeep(),
       onStopRequestBell: () => this.audio.playStopRequestBell(),
+      onAnnouncement: () => this.audio.playAnnouncementChime(),
     });
 
     this.applyWeather('golden');
-    this.placeBusAtRoute('28T');
+    this.placeBusAtRoute('50H');
 
     const hudRoot = document.getElementById('hud-root')!;
     this.hud = new HudController(hudRoot, this.network, {
-      onStartShift: (routeId, variant, weather) => {
+      onStartShift: (routeId, variant, livery, weather) => {
         this.audio.init();
         this.shiftStarted = true;
         this.activeRouteId = routeId;
         this.setVariant(variant);
+        this.setLivery(livery);
         this.applyWeather(weather);
         this.restartShift();
         this.cameraCtrl.setMode('chase');
@@ -123,6 +125,7 @@ class IstanbulBusApp {
         this.restartShift();
       },
       onVariantChange: (variant) => this.setVariant(variant),
+      onLiveryChange: (livery) => this.setLivery(livery),
       onWeatherChange: (weather) => this.applyWeather(weather),
       onCameraChange: (mode) => this.cameraCtrl.setMode(mode),
       onQualityChange: (q) => this.setQuality(q),
@@ -169,6 +172,11 @@ class IstanbulBusApp {
     this.busModel.setVariant(variant);
   }
 
+  private setLivery(livery: BusLivery): void {
+    this.physics.state.livery = livery;
+    this.busModel.setLivery(livery);
+  }
+
   private applyWeather(preset: WeatherPreset): void {
     const cfg = this.atmosphere.apply(
       preset,
@@ -209,6 +217,13 @@ class IstanbulBusApp {
         case 'KeyF':
           s.doorsOpen = !s.doorsOpen;
           this.audio.playDoorSound(s.doorsOpen);
+          if (s.doorsOpen && Math.abs(s.speed) < 0.8) this.audio.playKneelHiss();
+          break;
+        case 'KeyK':
+          if (Math.abs(s.speed) < 1.5) {
+            s.kneeling = !s.kneeling;
+            this.audio.playKneelHiss();
+          }
           break;
         case 'KeyQ':
           s.signal = s.signal === 'left' ? 'off' : 'left';
@@ -326,7 +341,7 @@ class IstanbulBusApp {
     this.terrainWater.update(this.elapsed);
     this.landmarks.update(this.elapsed, nightFactor);
     this.atmosphere.update(frameDt, this.physics.state.position);
-    this.busModel.setCockpitStatus(stopInfo.nextStopName, this.rules.stopRequested);
+    this.busModel.setCockpitStatus(stopInfo.nextStopName, this.rules.stopRequested, this.rules.passengers);
     this.busModel.updateFromState(this.physics.state, this.elapsed, nightFactor);
     this.cameraCtrl.update(frameDt, this.physics.state, this.elapsed, !this.shiftStarted);
     this.audio.update(frameDt, this.elapsed, this.physics.state, this.atmosphere.preset, this.shiftStarted);
@@ -364,12 +379,17 @@ class IstanbulBusApp {
       retarderLevel: s.retarderLevel,
       handbrake: s.handbrake,
       hillHold: s.hillHold,
+      kneeling: s.kneeling || s.kneelProgress > 0.35,
       doorsOpen: s.doorsOpen,
       signal: s.signal,
       headlights: s.headlights,
       wipersOn: s.wipersOn,
+      livery: s.livery,
       stopRequested: this.rules.stopRequested,
       offRoute: this.rules.offRoute,
+      layoverRemainingSec: this.rules.layoverRemainingSec,
+      announcementText: this.rules.announcementText,
+      gpsTurnHint: this.rules.gpsTurnHint,
       weather: this.atmosphere.preset,
       cameraMode: this.cameraCtrl.mode,
       stopBanner: this.rules.stopBanner,

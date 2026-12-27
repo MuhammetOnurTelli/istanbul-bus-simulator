@@ -200,6 +200,27 @@ export class AudioEngine {
     this.playNoiseBurst(0.4, 2400, 0.1 * intensity);
   }
 
+  playKneelHiss(): void {
+    this.playNoiseBurst(0.55, 1600, 0.065);
+  }
+
+  playAnnouncementChime(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    for (const [offset, freq] of [[0, 659], [0.16, 880]] as const) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.05, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.35);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.36);
+    }
+  }
+
   playCollisionThud(speedMs: number): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;

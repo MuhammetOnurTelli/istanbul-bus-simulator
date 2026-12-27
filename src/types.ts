@@ -1,14 +1,16 @@
 import type * as THREE from 'three';
 
 export type BusVariant = 'solo' | 'articulated';
+export type BusLivery = 'red_iett' | 'yellow_iett';
 export type WeatherPreset = 'morning' | 'golden' | 'night_rain' | 'fog';
 export type CameraMode = 'cockpit' | 'chase' | 'orbit' | 'roof';
 export type GraphicsQuality = 'high' | 'medium' | 'low';
-export type RouteId = '28T' | '40T' | '30M';
+export type RouteId = '50H' | '50H-R' | '28T' | '40T' | '30M';
 export type GearMode = 'D' | 'N' | 'R';
 export type SignalState = 'off' | 'left' | 'right' | 'hazard';
 export type DistrictType = 'historic' | 'waterfront' | 'urban' | 'modern' | 'bridge' | 'asian';
 export type Direction = 1 | -1;
+export type GpsTurnHint = 'straight' | 'left' | 'right' | 'arrive';
 
 export interface RoadNodePoint {
   x: number;
@@ -33,7 +35,6 @@ export interface RoadSegmentDef {
   bridgeType?: 'galata' | 'bosphorus';
   speedLimitKmh: number;
   district: DistrictType;
-  /** Extra distance (m) from road edge to the shoreline when this road defines the coast. */
   shoreOffset?: number;
 }
 
@@ -79,10 +80,16 @@ export interface RouteDef {
   destination: string;
   corridor: string;
   color: string;
-  /** Ordered segment chain, all travelled in the +tangent direction. */
+  /** Ordered segment chain. */
   segments: string[];
+  /** Per-segment traversal direction (defaults to 1 if omitted). */
+  directions?: Direction[];
   startS: number;
   stops: string[];
+  /** Optional terminal departure layover countdown in seconds. */
+  layoverSec?: number;
+  /** Optional return trip route ID offered at completion. */
+  returnRouteId?: RouteId;
 }
 
 export interface TrafficLightDef {
@@ -124,7 +131,7 @@ export interface OBB2 {
 
 export interface BusState {
   variant: BusVariant;
-  /** Reference point = centre of the (front unit) drive axle on the road surface. */
+  livery: BusLivery;
   position: THREE.Vector3;
   yaw: number;
   pitch: number;
@@ -146,6 +153,8 @@ export interface BusState {
   retarderLevel: number;
   handbrake: boolean;
   hillHold: boolean;
+  kneeling: boolean;
+  kneelProgress: number; // 0 raised .. 1 lowered toward right curb
   doorsOpen: boolean;
   doorProgress: number;
   signal: SignalState;
@@ -156,10 +165,12 @@ export interface BusState {
   hornActive: boolean;
   throttlePedal: number;
   brakePedal: number;
+  /** Filtered cabin inertial sway for seated/standing passengers */
+  cabinSwayX: number;
+  cabinSwayZ: number;
   trailerYaw: number;
   trailerPitch: number;
   hitchAngle: number;
-  /** Trailer axle centre on road surface. */
   trailerPos: THREE.Vector3;
   currentSegmentId: string;
   currentS: number;
@@ -172,7 +183,6 @@ export interface BusState {
   suspHeaveVel: number;
   suspPitchOffset: number;
   suspRollOffset: number;
-  /** Set for one frame when the bus hits something (impact speed m/s). */
   lastImpact: number;
 }
 
@@ -194,7 +204,9 @@ export interface TransitEventToast {
 }
 
 export interface ShiftSummary {
+  routeId: RouteId;
   routeCode: string;
+  returnRouteId?: RouteId;
   score: number;
   stopsServed: number;
   stopsMissed: number;
@@ -239,12 +251,17 @@ export interface HudTelemetry {
   retarderLevel: number;
   handbrake: boolean;
   hillHold: boolean;
+  kneeling: boolean;
   doorsOpen: boolean;
   signal: SignalState;
   headlights: boolean;
   wipersOn: boolean;
+  livery: BusLivery;
   stopRequested: boolean;
   offRoute: boolean;
+  layoverRemainingSec: number;
+  announcementText: string | null;
+  gpsTurnHint: GpsTurnHint;
   weather: WeatherPreset;
   cameraMode: CameraMode;
   stopBanner: string | null;

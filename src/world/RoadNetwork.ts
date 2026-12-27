@@ -4,9 +4,9 @@ import type { Direction, RoadFrame, RoadProjection, RoadSegmentDef, SegmentExit 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 /**
- * Shared junction anchors — connected splines reference the SAME object so their
- * endpoints coincide exactly. Coordinates in metres, Y-up:
- *   +X = east (towards the Asian shore), -Z = north (up the Bosphorus), +Z = south.
+ * Shared junction anchors — connected splines reference the SAME object so endpoints coincide.
+ * Coordinates in metres, Y-up:
+ *   +X = east (Asian shore), -Z = north (up Bosphorus / Sultangazi), +Z = south (Eminönü / Haliç).
  */
 const A = {
   EMINONU_WEST: { x: -760, y: 3.4, z: 222 },
@@ -18,6 +18,11 @@ const A = {
   TAKSIM: { x: -345, y: 54.0, z: -415 },
   BRIDGE_WEST: { x: 350, y: 46.0, z: -720 },
   BRIDGE_EAST: { x: 930, y: 46.0, z: -720 },
+  // 50H Sultangazi / Cebeci / Alibeyköy Metro Corridor
+  CEBECI_ENTRY: { x: -1210, y: 78.0, z: -1080 },
+  SULTANGAZI_EAST: { x: -860, y: 62.0, z: -960 },
+  YESILPINAR_SOUTH: { x: -640, y: 34.0, z: -590 },
+  ALIBEYKOY_METRO: { x: -820, y: 8.0, z: -260 },
 };
 
 export const ROAD_SEGMENTS: RoadSegmentDef[] = [
@@ -195,6 +200,124 @@ export const ROAD_SEGMENTS: RoadSegmentDef[] = [
     speedLimitKmh: 50,
     district: 'asian',
   },
+  // === 50H (İBB Cebeci Peronlar – Alibeyköy Metro) Corridor ===
+  {
+    id: 'cebeci_peronlar_loop',
+    name: 'İBB Cebeci Peronlar',
+    points: [
+      A.CEBECI_ENTRY,
+      { x: -1315, y: 78.0, z: -1115 },
+      { x: -1355, y: 78.0, z: -1035 },
+      { x: -1290, y: 78.0, z: -990 },
+      A.CEBECI_ENTRY,
+    ],
+    forwardLanes: 2,
+    backwardLanes: 1,
+    laneWidth: 3.6,
+    sidewalkWidth: 3.6,
+    hasMedian: false,
+    hasTram: false,
+    hasGuardrail: false,
+    speedLimitKmh: 30,
+    district: 'urban',
+  },
+  {
+    id: 'sultangazi_cebeci_cad',
+    name: 'Cebeci — Sultangazi Caddesi',
+    points: [
+      A.CEBECI_ENTRY,
+      { x: -1095, y: 74.0, z: -1060 },
+      { x: -975, y: 68.0, z: -1020 },
+      A.SULTANGAZI_EAST,
+    ],
+    forwardLanes: 2,
+    backwardLanes: 2,
+    laneWidth: 3.55,
+    sidewalkWidth: 3.2,
+    hasMedian: true,
+    hasTram: false,
+    hasGuardrail: false,
+    speedLimitKmh: 50,
+    district: 'urban',
+  },
+  {
+    id: 'habibler_yokus_baglanti',
+    name: 'Habibler — Gazi — Yeşilpınar',
+    points: [
+      A.SULTANGAZI_EAST,
+      { x: -790, y: 74.0, z: -865 },
+      { x: -715, y: 64.0, z: -745 },
+      { x: -660, y: 46.0, z: -660 },
+      A.YESILPINAR_SOUTH,
+    ],
+    forwardLanes: 2,
+    backwardLanes: 2,
+    laneWidth: 3.55,
+    sidewalkWidth: 2.8,
+    hasMedian: false,
+    hasTram: false,
+    hasGuardrail: true,
+    speedLimitKmh: 50,
+    district: 'urban',
+  },
+  {
+    id: 'alibeykoy_arterial',
+    name: 'Vardar Bulvarı — Alibeyköy',
+    points: [
+      A.YESILPINAR_SOUTH,
+      { x: -675, y: 24.0, z: -490 },
+      { x: -735, y: 14.0, z: -380 },
+      A.ALIBEYKOY_METRO,
+    ],
+    forwardLanes: 2,
+    backwardLanes: 2,
+    laneWidth: 3.65,
+    sidewalkWidth: 3.2,
+    hasMedian: true,
+    hasTram: false,
+    hasGuardrail: true,
+    speedLimitKmh: 55,
+    district: 'urban',
+  },
+  {
+    id: 'alibeykoy_metro_loop',
+    name: 'Alibeyköy Metro Peronlar',
+    points: [
+      A.ALIBEYKOY_METRO,
+      { x: -910, y: 8.5, z: -290 },
+      { x: -935, y: 9.0, z: -365 },
+      { x: -865, y: 8.5, z: -385 },
+      A.ALIBEYKOY_METRO,
+    ],
+    forwardLanes: 2,
+    backwardLanes: 1,
+    laneWidth: 3.6,
+    sidewalkWidth: 3.6,
+    hasMedian: false,
+    hasTram: false,
+    hasGuardrail: false,
+    speedLimitKmh: 30,
+    district: 'modern',
+  },
+  {
+    id: 'alibeykoy_halic_link',
+    name: 'Alibeyköy — Haliç Bağlantısı',
+    points: [
+      A.ALIBEYKOY_METRO,
+      { x: -840, y: 6.5, z: -120 },
+      { x: -825, y: 5.5, z: 65 },
+      A.EMINONU_WEST,
+    ],
+    forwardLanes: 2,
+    backwardLanes: 2,
+    laneWidth: 3.6,
+    sidewalkWidth: 2.5,
+    hasMedian: false,
+    hasTram: false,
+    hasGuardrail: true,
+    speedLimitKmh: 60,
+    district: 'waterfront',
+  },
 ];
 
 export interface BakedSegment {
@@ -286,7 +409,6 @@ export class RoadNetwork {
     const u = seg.length > 0 ? clamped / seg.length : 0;
     const position = seg.curve.getPointAt(u);
     const tangent = seg.curve.getTangentAt(u).normalize();
-    // Global Y-up frame: the deck never banks or twists (no Frenet frames).
     const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP);
     if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
     right.normalize();
@@ -316,10 +438,6 @@ export class RoadNetwork {
     return direction === 1 ? def.forwardLanes : def.backwardLanes;
   }
 
-  /**
-   * Lateral offset (+right of the segment tangent) of a lane centre.
-   * Right-hand traffic: lane 0 is the kerb lane, higher indices move towards the centre line.
-   */
   getLaneCenterOffset(segmentId: string, direction: Direction, laneIndex: number): number {
     const def = this.getSegment(segmentId).def;
     const medianHalf = def.hasMedian ? 0.7 : 0;
@@ -328,14 +446,12 @@ export class RoadNetwork {
     return direction * (medianHalf + (count - idx - 0.5) * def.laneWidth);
   }
 
-  /** Node touched by a segment endpoint. */
   getNodeAt(segmentId: string, atEnd: boolean): RoadNode {
     const node = this.nodes.find((n) => n.ends.some((e) => e.segmentId === segmentId && e.atEnd === atEnd));
     if (!node) throw new Error(`No node at ${segmentId}`);
     return node;
   }
 
-  /** Valid continuations when leaving `segmentId` travelling in `direction`. */
   getExits(segmentId: string, direction: Direction): SegmentExit[] {
     const node = this.getNodeAt(segmentId, direction === 1);
     const exits: SegmentExit[] = [];
@@ -353,7 +469,6 @@ export class RoadNetwork {
     return this.getNodeAt(segmentId, atEnd).ends.length;
   }
 
-  /** Nearest baked samples (within radius) using the spatial hash. */
   forEachSampleNear(x: number, z: number, radius: number, cb: (seg: BakedSegment, frame: RoadFrame) => void): void {
     const c0x = Math.floor((x - radius) / HASH_CELL);
     const c1x = Math.floor((x + radius) / HASH_CELL);
@@ -368,7 +483,6 @@ export class RoadNetwork {
     }
   }
 
-  /** Project a world point onto the closest road surface (elevation aware, so bridges never snap to roads below). */
   projectPoint(pos: THREE.Vector3, hintSegmentId?: string): RoadProjection {
     let bestSeg: BakedSegment | null = null;
     let bestSample: RoadFrame | null = null;
@@ -392,7 +506,6 @@ export class RoadNetwork {
     const seg = bestSeg as unknown as BakedSegment;
     const base = bestSample as unknown as RoadFrame;
 
-    // Two refinement steps along the tangent for a sub-sample-accurate arc length.
     let s = base.s;
     let frame = base;
     for (let i = 0; i < 2; i++) {
@@ -412,7 +525,6 @@ export class RoadNetwork {
     };
   }
 
-  /** Signed horizontal distance from (x,z) to the nearest road+sidewalk edge (negative = on the road corridor). */
   getClearanceFromRoads(x: number, z: number, searchRadius = 90): { distToEdge: number; nearestY: number } {
     let minEdge = Infinity;
     let nearestY = 3.5;
@@ -426,7 +538,6 @@ export class RoadNetwork {
     return { distToEdge: minEdge, nearestY };
   }
 
-  /** Road corridor influence used to cut/fill terrain. */
   getCorridorInfo(x: number, z: number, blendDist: number): { blend: number; roadY: number; edgeDist: number } | null {
     let best = Infinity;
     let roadY = 0;
@@ -444,12 +555,10 @@ export class RoadNetwork {
   }
 }
 
-/** Forward unit vector for a yaw (0 = +Z). */
 export function yawForward(yaw: number, out = new THREE.Vector3()): THREE.Vector3 {
   return out.set(Math.sin(yaw), 0, Math.cos(yaw));
 }
 
-/** Right-hand unit vector for a yaw — matches RoadFrame.right for the same heading. */
 export function yawRight(yaw: number, out = new THREE.Vector3()): THREE.Vector3 {
   return out.set(-Math.cos(yaw), 0, Math.sin(yaw));
 }
