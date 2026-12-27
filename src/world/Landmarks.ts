@@ -232,9 +232,9 @@ export class Landmarks {
     this.group.add(g);
   }
 
-  /** Alibeyköy M7 Metro Station hall, pink M7 pylon & elevated concrete viaduct. */
+  /** Alibeyköy M7 Metro Station hall, pink M7 pylon grounded on concrete plinth & viaduct. */
   private addAlibeykoyMetroStation(network: RoadNetwork, textures: ProceduralTextures): void {
-    const f = network.sampleFrame('alibeykoy_metro_loop', 120, 16.5);
+    const f = network.sampleFrame('alibeykoy_metro_loop', 120, 12.2);
     const g = new THREE.Group();
     g.position.set(f.position.x, f.position.y, f.position.z);
     g.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
@@ -243,33 +243,35 @@ export class Landmarks {
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x8cc3e8, roughness: 0.14, transparent: true, opacity: 0.55 });
     const m7Mat = new THREE.MeshStandardMaterial({ color: 0xd9387a, roughness: 0.35, emissive: 0xd9387a, emissiveIntensity: 0.3 });
 
-    // Elevated metro viaduct deck & piers
+    // Concrete platform plinth extending below ground so station & M7 pylon sit flush
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(16, 4.4, 48), concreteMat);
+    plinth.position.set(-7.5, -1.9, 0);
+    g.add(plinth);
+
     const viaduct = new THREE.Mesh(new THREE.BoxGeometry(11, 1.8, 120), concreteMat);
-    viaduct.position.set(-10, 11.5, 0);
+    viaduct.position.set(-9, 11.5, 0);
     viaduct.castShadow = true;
     g.add(viaduct);
     for (const pz of [-42, -14, 14, 42]) {
-      const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 18, 8), concreteMat);
-      pier.position.set(-10, 2.5, pz);
+      const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 22, 8), concreteMat);
+      pier.position.set(-9, 1.0, pz);
       g.add(pier);
     }
 
-    // Station glass concourse hall
     const hall = new THREE.Mesh(new THREE.BoxGeometry(13, 5.4, 38), glassMat);
-    hall.position.set(-10, 14.8, 0);
+    hall.position.set(-9, 14.8, 0);
     const roof = new THREE.Mesh(new THREE.BoxGeometry(14.5, 0.7, 40), concreteMat);
-    roof.position.set(-10, 17.8, 0);
+    roof.position.set(-9, 17.8, 0);
     g.add(hall, roof);
 
-    // Tall M7 Metro totem pylon
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 10.5, 2.6), m7Mat);
-    pylon.position.set(-1.5, 5.2, 8);
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 12.5, 2.6), m7Mat);
+    pylon.position.set(-1.2, 4.5, 8);
     const signTex = textures.getGantrySignTexture('ALİBEYKÖY METRO', 'M7  •  50H PERON', '#155c3c');
     const signBoard = new THREE.Mesh(
       new THREE.BoxGeometry(0.3, 2.1, 10.5),
       new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.38 }),
     );
-    signBoard.position.set(-2.5, 13.8, 0);
+    signBoard.position.set(-2.2, 13.8, 0);
     g.add(pylon, signBoard);
 
     this.group.add(g);

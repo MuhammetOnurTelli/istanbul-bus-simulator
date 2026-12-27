@@ -97,6 +97,7 @@ export class BusPhysics {
       gear: 1,
       shiftTimer: 0,
       airPressureBar: 8.3,
+      fuelPct: 86,
       retarderLevel: 0,
       handbrake: false,
       hillHold: false,
@@ -157,6 +158,7 @@ export class BusPhysics {
     st.gear = 1;
     st.shiftTimer = 0;
     st.airPressureBar = 8.3;
+    st.fuelPct = 86;
     st.retarderLevel = 0;
     st.doorsOpen = false;
     st.doorProgress = 0;
@@ -335,6 +337,8 @@ export class BusPhysics {
       5.8,
       8.6,
     );
+    // Gentle realistic diesel consumption proportional to RPM & throttle
+    s.fuelPct = Math.max(2, s.fuelPct - dt * (0.004 + s.throttlePedal * 0.025));
 
     const brakeActiveNow = s.brakePedal > 0.25 && speedAbs > 0.8;
     if (this.prevBrakeActive && !brakeActiveNow) this.onAirBrakeRelease?.(0.65);

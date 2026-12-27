@@ -68,6 +68,7 @@ export class BusModel {
   private readonly spotLeftTarget = new THREE.Object3D();
   private readonly spotRightTarget = new THREE.Object3D();
   private readonly cabinLight: THREE.PointLight;
+  private readonly cabinLightRear: THREE.PointLight;
   private readonly ledFrontMat: THREE.MeshBasicMaterial;
   private readonly ledSideMat: THREE.MeshBasicMaterial;
   private readonly ledRearMat: THREE.MeshBasicMaterial;
@@ -77,6 +78,7 @@ export class BusModel {
   private readonly glowRedTex: THREE.CanvasTexture;
   private readonly volumetricMat: THREE.MeshBasicMaterial;
   private readonly lightHalos: THREE.Sprite[] = [];
+  private readonly rearHalos: THREE.Sprite[] = [];
   private readonly volumetricCones: THREE.Mesh[] = [];
   private fleetDecalTex: THREE.CanvasTexture;
 
@@ -131,8 +133,10 @@ export class BusModel {
     this.spotLeft.target = this.spotLeftTarget;
     this.spotRight.target = this.spotRightTarget;
 
-    this.cabinLight = new THREE.PointLight(0xfff0d4, 1.0, 16);
-    this.cabinLight.position.set(0, 2.75, 0.8);
+    this.cabinLight = new THREE.PointLight(0xfff0d4, 1.5, 16);
+    this.cabinLight.position.set(0, 2.75, 1.4);
+    this.cabinLightRear = new THREE.PointLight(0xfff0d4, 1.5, 14);
+    this.cabinLightRear.position.set(0, 2.75, -1.8);
 
     this.mirrors = {
       leftMesh: new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.44), new THREE.MeshBasicMaterial({ color: 0x3b4d60 })),
@@ -142,7 +146,7 @@ export class BusModel {
 
     this.root.add(this.chassis, this.bellowsGroup, this.trailerGroup);
     this.buildBus(variant, livery);
-    this.drawDashboard(0, 650, 'D', 1, 8.3, false, false, false, false, false, 'off', 0, false);
+    this.drawDashboard(0, 650, 'D', 1, 8.3, 86, false, false, false, false, false, false, 'off', 0, false);
   }
 
   setRouteDisplay(code: string, destination: string): void {
@@ -185,6 +189,7 @@ export class BusModel {
       this.spotLeftTarget,
       this.spotRightTarget,
       this.cabinLight,
+      this.cabinLightRear,
       this.cockpitEyeAnchor,
     ]);
     g.traverse((obj) => {
@@ -215,6 +220,7 @@ export class BusModel {
     this.headlightMats.length = 0;
     this.interiorLedMats.length = 0;
     this.lightHalos.length = 0;
+    this.rearHalos.length = 0;
     this.volumetricCones.length = 0;
     this.fleetDecalTex.dispose();
     this.fleetDecalTex = createFleetDecalTexture(isRed ? 'C-1504' : 'O-3218', isRed);
@@ -539,7 +545,7 @@ export class BusModel {
     this.mirrors.interiorMesh.rotation.y = Math.PI;
     this.chassis.add(iHousing, this.mirrors.interiorMesh);
 
-    this.chassis.add(this.spotLeft, this.spotRight, this.spotLeftTarget, this.spotRightTarget, this.cabinLight);
+    this.chassis.add(this.spotLeft, this.spotRight, this.spotLeftTarget, this.spotRightTarget, this.cabinLight, this.cabinLightRear);
 
     // Wheels + dark wheel-arch flares
     const makeWheel = (parent: THREE.Group, wx: number, wz: number): THREE.Group => {
@@ -591,6 +597,14 @@ export class BusModel {
       rearBar.position.set(0, 1.38, zRear - 0.02);
       parent.add(rearWall, rearGlass, rearBadge, rearPlate, rearBar);
 
+      const redHaloMat = new THREE.SpriteMaterial({
+        map: this.glowRedTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.65,
+      });
+
       for (const sx of [-1, 1] as const) {
         const brake = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.05), this.brakeLightMat);
         brake.position.set(sx * 0.96, 1.0, zRear - 0.02);
@@ -601,7 +615,12 @@ export class BusModel {
           sx === 1 ? this.leftBlinkerMat : this.rightBlinkerMat,
         );
         blk.position.set(sx * 0.96, 1.22, zRear - 0.02);
-        parent.add(brake, rev, blk);
+        const rHalo = new THREE.Sprite(redHaloMat);
+        rHalo.position.set(sx * 0.96, 1.06, zRear - 0.14);
+        rHalo.scale.set(1.4, 0.85, 1);
+        rHalo.visible = false;
+        this.rearHalos.push(rHalo);
+        parent.add(brake, rev, blk, rHalo);
       }
     };
 
@@ -713,8 +732,14 @@ export class BusModel {
     const showGlows = state.headlights && nightFactor > 0.22;
     for (const cone of this.volumetricCones) cone.visible = showGlows;
     for (const halo of this.lightHalos) halo.visible = showGlows;
+    const showRearGlow = (state.braking || state.headlights) && nightFactor > 0.22;
+    for (const rHalo of this.rearHalos) {
+      rHalo.visible = showRearGlow;
+      rHalo.scale.set(state.braking ? 1.85 : 1.25, state.braking ? 1.05 : 0.72, 1);
+    }
     for (const m of this.headlightMats) m.color.setHex(state.headlights ? 0xfff5d6 : 0xbfc5cc);
-    this.cabinLight.intensity = 1.45 + nightFactor * 2.2 + (state.doorsOpen ? 0.75 : 0);
+    this.cabinLight.intensity = 1.6 + nightFactor * 2.4 + (state.doorsOpen ? 0.75 : 0);
+    this.cabinLightRear.intensity = 1.6 + nightFactor * 2.4;
     for (const m of this.interiorLedMats) m.color.setHex(nightFactor > 0.25 ? 0xfff6e5 : 0xe2e8f0);
 
     if (state.variant === 'articulated') {
@@ -746,10 +771,12 @@ export class BusModel {
         state.gearMode,
         state.gear,
         state.airPressureBar,
+        state.fuelPct,
         state.doorsOpen,
         state.handbrake,
         state.hillHold,
         state.kneeling || state.kneelProgress > 0.35,
+        state.wipersOn,
         state.headlights,
         state.signal,
         state.retarderLevel,
@@ -764,10 +791,12 @@ export class BusModel {
     gearMode: string,
     gear: number,
     airBar: number,
+    fuelPct: number,
     doorsOpen: boolean,
     handbrake: boolean,
     hillHold: boolean,
     kneeling: boolean,
+    wipersOn: boolean,
     headlights: boolean,
     signal: string,
     retarder: number,
@@ -791,26 +820,33 @@ export class BusModel {
     ctx.fillText(gearMode === 'D' ? `D${Math.max(1, gear)}` : gearMode, 256, 86);
 
     ctx.fillStyle = '#9aa8b8';
-    ctx.font = '600 13px "IBM Plex Mono", monospace';
-    ctx.fillText(`AIR ${airBar.toFixed(1)}`, 256, 126);
+    ctx.font = '600 11px "IBM Plex Mono", monospace';
+    ctx.fillText(`AIR ${airBar.toFixed(1)}  •  FUEL ${Math.round(fuelPct)}%`, 256, 122);
+    // Air bar
     ctx.fillStyle = '#273240';
-    ctx.fillRect(212, 134, 88, 10);
+    ctx.fillRect(198, 130, 56, 9);
     ctx.fillStyle = airBar < 6.4 ? '#ef4444' : '#38bdf8';
-    ctx.fillRect(212, 134, 88 * THREE.MathUtils.clamp((airBar - 5.5) / 3.2, 0, 1), 10);
+    ctx.fillRect(198, 130, 56 * THREE.MathUtils.clamp((airBar - 5.5) / 3.2, 0, 1), 9);
+    // Fuel bar
+    ctx.fillStyle = '#273240';
+    ctx.fillRect(262, 130, 56, 9);
+    ctx.fillStyle = fuelPct < 18 ? '#ef4444' : '#4ade80';
+    ctx.fillRect(262, 130, 56 * THREE.MathUtils.clamp(fuelPct / 100, 0, 1), 9);
 
     const drawLamp = (x: number, txt: string, active: boolean, color: string) => {
       ctx.fillStyle = active ? color : '#1c242e';
-      ctx.fillRect(x, 12, 32, 20);
+      ctx.fillRect(x, 12, 29, 20);
       ctx.fillStyle = active ? '#0b0e12' : '#4a5568';
-      ctx.font = 'bold 10px "IBM Plex Mono", monospace';
-      ctx.fillText(txt, x + 16, 26);
+      ctx.font = 'bold 9.5px "IBM Plex Mono", monospace';
+      ctx.fillText(txt, x + 14.5, 26);
     };
     drawLamp(144, '◀', (signal === 'left' || signal === 'hazard') && blinkOn, '#4ade80');
-    drawLamp(180, 'DR', doorsOpen, '#ef4444');
-    drawLamp(216, 'P', handbrake, '#ef4444');
-    drawLamp(252, 'HH', hillHold, '#38bdf8');
-    drawLamp(288, 'KNL', kneeling, '#fbbf24');
-    drawLamp(324, '▶', (signal === 'right' || signal === 'hazard') && blinkOn, '#4ade80');
+    drawLamp(176, 'DR', doorsOpen, '#ef4444');
+    drawLamp(208, 'P', handbrake, '#ef4444');
+    drawLamp(240, 'HH', hillHold, '#38bdf8');
+    drawLamp(272, 'KN', kneeling, '#fbbf24');
+    drawLamp(304, 'WP', wipersOn, '#f59e0b');
+    drawLamp(336, '▶', (signal === 'right' || signal === 'hazard') && blinkOn, '#4ade80');
 
     // Timetable delta badge directly on cockpit cluster
     const ds = Math.round(this.scheduleDeltaSec);

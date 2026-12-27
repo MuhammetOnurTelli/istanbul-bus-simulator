@@ -150,6 +150,7 @@ export interface BusState {
   gear: number;
   shiftTimer: number;
   airPressureBar: number;
+  fuelPct: number;
   retarderLevel: number;
   handbrake: boolean;
   hillHold: boolean;
@@ -248,6 +249,7 @@ export interface HudTelemetry {
   gear: number;
   rpm: number;
   airPressureBar: number;
+  fuelPct: number;
   retarderLevel: number;
   handbrake: boolean;
   hillHold: boolean;

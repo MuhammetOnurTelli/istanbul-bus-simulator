@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BusState, Direction, OBB2 } from '../types';
+import type { BusState, Direction, GraphicsQuality, OBB2 } from '../types';
 import { type RoadNetwork, yawForward, yawRight } from '../world/RoadNetwork';
 import type { IstanbulFriction } from './IstanbulFriction';
 
@@ -36,6 +36,7 @@ export class TrafficManager {
   private readonly vehicles: AIVehicle[] = [];
   private nextId = 1;
   private stuckCount = 0;
+  private activeLimit = 44;
   private readonly tmpFwd = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
 
@@ -47,21 +48,28 @@ export class TrafficManager {
   }
 
   get activeCount(): number {
-    return this.vehicles.length;
+    return Math.min(this.vehicles.length, this.activeLimit);
   }
 
   get currentStuckCount(): number {
     return this.stuckCount;
   }
 
+  setDensity(quality: GraphicsQuality): void {
+    this.activeLimit = quality === 'high' ? 44 : quality === 'medium' ? 28 : 16;
+    for (let i = 0; i < this.vehicles.length; i++) {
+      this.vehicles[i].mesh.visible = i < this.activeLimit;
+    }
+  }
+
   getVehicleOBBs(): OBB2[] {
-    return this.vehicles.map((v) => ({
-      cx: v.worldPos.x,
-      cz: v.worldPos.z,
-      hx: v.width * 0.48,
-      hz: v.length * 0.48,
-      yaw: v.yaw,
-    }));
+    const out: OBB2[] = [];
+    const lim = this.activeCount;
+    for (let i = 0; i < lim; i++) {
+      const v = this.vehicles[i];
+      out.push({ cx: v.worldPos.x, cz: v.worldPos.z, hx: v.width * 0.48, hz: v.length * 0.48, yaw: v.yaw });
+    }
+    return out;
   }
 
   /** Relocate any AI vehicle that spawned too close to the player on shift start/restart. */
@@ -227,8 +235,10 @@ export class TrafficManager {
 
   update(dt: number, player: BusState, nightFactor: number): void {
     let stuck = 0;
+    const lim = this.activeCount;
 
-    for (const v of this.vehicles) {
+    for (let vi = 0; vi < lim; vi++) {
+      const v = this.vehicles[vi];
       const seg = this.network.getSegment(v.segmentId);
       const maxLanes = Math.max(1, this.network.laneCount(v.segmentId, v.direction));
       const speedLimitMs = (seg.def.speedLimitKmh / 3.6) * 0.92;

@@ -13,8 +13,10 @@ import type {
 import type { RoadNetwork } from '../world/RoadNetwork';
 
 export interface HudCallbacks {
-  onStartShift: (routeId: RouteId, variant: BusVariant, livery: BusLivery, weather: WeatherPreset) => void;
+  onStartShift: (routeId: RouteId, variant: BusVariant, livery: BusLivery, weather: WeatherPreset, quality: GraphicsQuality) => void;
   onRestartShift: () => void;
+  onPauseToggle: () => void;
+  onBackToDispatch: () => void;
   onRouteChange: (routeId: RouteId) => void;
   onVariantChange: (variant: BusVariant) => void;
   onLiveryChange: (livery: BusLivery) => void;
@@ -40,6 +42,7 @@ export class HudController {
   private selectedVariant: BusVariant = 'solo';
   private selectedLivery: BusLivery = 'red_iett';
   private selectedWeather: WeatherPreset = 'golden';
+  private selectedQuality: GraphicsQuality = 'high';
   private muted = false;
   private announcementsEnabled = true;
   private drawerOpen = false;
@@ -48,6 +51,7 @@ export class HudController {
   private pendingReturnRouteId: RouteId | undefined;
 
   private dispatchOverlay!: HTMLElement;
+  private pauseOverlay!: HTMLElement;
   private summaryOverlay!: HTMLElement;
   private summaryStats!: HTMLElement;
   private summaryReturnBtn!: HTMLButtonElement;
@@ -149,16 +153,34 @@ export class HudController {
               <button class="seg-btn" data-weather="fog">Bosphorus Fog</button>
             </div>
           </div>
-          <button class="start-btn" id="start-shift-btn">Start Shift</button>
+          <div class="dispatch-section">
+            <div class="dispatch-label">Graphics Preset</div>
+            <div class="segmented-row three">
+              <button class="seg-btn" data-quality="low">Low</button>
+              <button class="seg-btn" data-quality="medium">Medium</button>
+              <button class="seg-btn active" data-quality="high">High</button>
+            </div>
+          </div>
+          <button class="start-btn" id="start-shift-btn">Drive</button>
           <div class="dispatch-keys">
             <span><kbd>W</kbd>/<kbd>S</kbd> Drive</span>
             <span><kbd>A</kbd>/<kbd>D</kbd> Steer</span>
             <span><kbd>F</kbd> Doors</span>
             <span><kbd>K</kbd> Kneel</span>
-            <span><kbd>Q</kbd>/<kbd>E</kbd> Signal</span>
-            <span><kbd>C</kbd> Camera</span>
-            <span><kbd>F3</kbd> Telemetry</span>
+            <span><kbd>C</kbd> Cam</span>
+            <span><kbd>Esc</kbd> Pause</span>
+            <span><kbd>F3</kbd> Stats</span>
           </div>
+        </div>
+      </div>
+
+      <div class="pause-overlay hidden hud-interactive" id="pause-overlay">
+        <div class="pause-card">
+          <div class="dispatch-eyebrow"><span class="dispatch-dot"></span> Paused</div>
+          <h2 class="dispatch-title" style="font-size:22px;margin-bottom:4px;">Shift Paused</h2>
+          <button class="start-btn" id="btn-pause-resume" style="margin-top:4px;">Resume</button>
+          <button class="secondary-btn" id="btn-pause-restart">Restart Shift</button>
+          <button class="secondary-btn" id="btn-pause-dispatch">Back to Dispatch</button>
         </div>
       </div>
 
@@ -207,6 +229,7 @@ export class HudController {
           <div class="minimap-tag">İSTANBUL • GPS</div>
         </div>
         <div class="toolbar-row hud-interactive">
+          <button class="tool-btn" id="btn-pause" title="Pause (Esc)">II</button>
           <button class="tool-btn" id="btn-cam" title="Cycle Camera (C)">CAM</button>
           <button class="tool-btn" id="btn-weather" title="Cycle Weather (T)">SKY</button>
           <button class="tool-btn" id="btn-debug" title="Telemetry Overlay (F3)">F3</button>
@@ -331,6 +354,7 @@ export class HudController {
     `;
 
     this.dispatchOverlay = this.root.querySelector('#dispatch-overlay')!;
+    this.pauseOverlay = this.root.querySelector('#pause-overlay')!;
     this.summaryOverlay = this.root.querySelector('#summary-overlay')!;
     this.summaryStats = this.root.querySelector('#summary-stats')!;
     this.summaryReturnBtn = this.root.querySelector('#btn-summary-return')!;
@@ -410,11 +434,33 @@ export class HudController {
       });
     });
 
+    this.root.querySelectorAll('[data-quality]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedQuality = (btn as HTMLElement).dataset.quality as GraphicsQuality;
+        this.root.querySelectorAll('[data-quality]').forEach((b) => b.classList.toggle('active', b === btn));
+        (this.root.querySelector('#sel-quality') as HTMLSelectElement).value = this.selectedQuality;
+        this.callbacks.onQualityChange(this.selectedQuality);
+      });
+    });
+
     this.root.querySelector('#start-shift-btn')!.addEventListener('click', () => {
       this.dispatchOverlay.classList.add('hidden');
+      this.pauseOverlay.classList.add('hidden');
       this.summaryOverlay.classList.add('hidden');
       this.lastSummaryShown = false;
-      this.callbacks.onStartShift(this.selectedRoute, this.selectedVariant, this.selectedLivery, this.selectedWeather);
+      this.callbacks.onStartShift(this.selectedRoute, this.selectedVariant, this.selectedLivery, this.selectedWeather, this.selectedQuality);
+    });
+
+    this.root.querySelector('#btn-pause')!.addEventListener('click', () => this.callbacks.onPauseToggle());
+    this.root.querySelector('#btn-pause-resume')!.addEventListener('click', () => this.callbacks.onPauseToggle());
+    this.root.querySelector('#btn-pause-restart')!.addEventListener('click', () => {
+      this.pauseOverlay.classList.add('hidden');
+      this.callbacks.onRestartShift();
+    });
+    this.root.querySelector('#btn-pause-dispatch')!.addEventListener('click', () => {
+      this.pauseOverlay.classList.add('hidden');
+      this.dispatchOverlay.classList.remove('hidden');
+      this.callbacks.onBackToDispatch();
     });
 
     this.summaryReturnBtn.addEventListener('click', () => {
@@ -509,6 +555,16 @@ export class HudController {
 
   syncWeatherSelect(w: WeatherPreset): void {
     (this.root.querySelector('#sel-weather') as HTMLSelectElement).value = w;
+  }
+
+  setPaused(paused: boolean): void {
+    this.pauseOverlay.classList.toggle('hidden', !paused);
+  }
+
+  setQualitySelect(q: GraphicsQuality): void {
+    this.selectedQuality = q;
+    (this.root.querySelector('#sel-quality') as HTMLSelectElement).value = q;
+    this.root.querySelectorAll('[data-quality]').forEach((b) => b.classList.toggle('active', (b as HTMLElement).dataset.quality === q));
   }
 
   update(t: HudTelemetry, bus: BusState, lights: TrafficLightState[]): void {

@@ -48,6 +48,7 @@ class IstanbulBusApp {
 
   private readonly keys = new Set<string>();
   private shiftStarted = false;
+  private paused = false;
   private activeRouteId: RouteId = '50H';
   private quality: GraphicsQuality = 'high';
   private accumulator = 0;
@@ -118,18 +119,34 @@ class IstanbulBusApp {
 
     const hudRoot = document.getElementById('hud-root')!;
     this.hud = new HudController(hudRoot, this.network, {
-      onStartShift: (routeId, variant, livery, weather) => {
+      onStartShift: (routeId, variant, livery, weather, quality) => {
         this.audio.init();
         this.shiftStarted = true;
+        this.paused = false;
+        this.hud.setPaused(false);
         this.activeRouteId = routeId;
         this.setVariant(variant);
         this.setLivery(livery);
+        this.setQuality(quality);
         this.applyWeather(weather);
         this.restartShift();
         this.cameraCtrl.setMode('chase');
         this.hud.syncCameraSelect('chase');
       },
-      onRestartShift: () => this.restartShift(),
+      onRestartShift: () => {
+        this.paused = false;
+        this.hud.setPaused(false);
+        this.audio.resume();
+        this.restartShift();
+      },
+      onPauseToggle: () => this.togglePause(),
+      onBackToDispatch: () => {
+        this.paused = false;
+        this.shiftStarted = false;
+        this.keys.clear();
+        this.hud.setPaused(false);
+        this.audio.resetTransient();
+      },
       onRouteChange: (routeId) => {
         this.activeRouteId = routeId;
         this.restartShift();
@@ -201,8 +218,26 @@ class IstanbulBusApp {
     this.hud?.syncWeatherSelect(preset);
   }
 
+  private togglePause(): void {
+    if (!this.shiftStarted) return;
+    this.paused = !this.paused;
+    this.hud.setPaused(this.paused);
+    if (this.paused) {
+      this.keys.clear();
+      this.audio.suspend();
+    } else {
+      this.lastTime = performance.now();
+      this.accumulator = 0;
+      this.audio.resume();
+    }
+  }
+
   private setQuality(q: GraphicsQuality): void {
     this.quality = q;
+    this.hud?.setQualitySelect(q);
+    this.atmosphere.setGraphicsQuality(q);
+    this.traffic.setDensity(q);
+    this.cityProps.setQuality(q);
     if (q === 'high') {
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       this.renderer.shadowMap.enabled = true;
@@ -225,6 +260,9 @@ class IstanbulBusApp {
 
       const s = this.physics.state;
       switch (e.code) {
+        case 'Escape':
+          this.togglePause();
+          break;
         case 'KeyF':
           s.doorsOpen = !s.doorsOpen;
           if (!s.doorsOpen) this.audio.playDoorClosingWarning();
@@ -300,7 +338,7 @@ class IstanbulBusApp {
   }
 
   private sampleInput(): InputState {
-    if (!this.shiftStarted || this.rules.routeCompleted) {
+    if (!this.shiftStarted || this.paused || this.rules.routeCompleted) {
       return { throttle: 0, brake: 0, emergencyBrake: false, steerLeft: 0, steerRight: 0, horn: false };
     }
     return {
@@ -330,13 +368,13 @@ class IstanbulBusApp {
     this.frameMsPeak = frameMs > this.frameMsPeak ? frameMs : THREE.MathUtils.lerp(this.frameMsPeak, frameMs, 0.02);
     this.fpsSmooth = THREE.MathUtils.lerp(this.fpsSmooth, frameDt > 0 ? 1 / frameDt : 60, 0.08);
 
-    this.accumulator += frameDt;
+    this.accumulator += this.paused ? 0 : frameDt;
     const input = this.sampleInput();
     const nightFactor = this.atmosphere.config.nightFactor;
     const physStart = performance.now();
     let stopInfo = { nextStopName: this.rules.getCurrentStopInfo().name, nextStopDistM: 0 };
 
-    while (this.accumulator >= FIXED_DT) {
+    while (!this.paused && this.accumulator >= FIXED_DT) {
       this.friction.update(this.elapsed);
       if (this.shiftStarted) {
         this.physics.step(FIXED_DT, input);
@@ -395,6 +433,7 @@ class IstanbulBusApp {
       gear: s.gear,
       rpm: s.rpm,
       airPressureBar: s.airPressureBar,
+      fuelPct: s.fuelPct,
       retarderLevel: s.retarderLevel,
       handbrake: s.handbrake,
       hillHold: s.hillHold,

@@ -186,8 +186,8 @@ body {
 .route-option {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 6px 10px;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.03);
@@ -244,11 +244,47 @@ body {
 .segmented-row {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 7px;
+  gap: 6px;
+}
+
+.segmented-row.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.pause-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 11, 17, 0.72);
+  backdrop-filter: blur(10px);
+  z-index: 42;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+.pause-overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pause-card {
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  background: rgba(12, 17, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 3px solid #d62839;
+  border-radius: 10px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
 }
 
 .seg-btn {
-  padding: 9px 10px;
+  padding: 7px 9px;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.11);
   background: rgba(255, 255, 255, 0.03);
@@ -272,8 +308,8 @@ body {
 
 .start-btn {
   width: 100%;
-  margin-top: 8px;
-  padding: 13px 16px;
+  margin-top: 4px;
+  padding: 11px 16px;
   border: none;
   border-radius: 7px;
   background: var(--iett-yellow);

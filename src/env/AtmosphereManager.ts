@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WeatherPreset } from '../types';
+import type { GraphicsQuality, WeatherPreset } from '../types';
 
 export interface AtmosphereConfig {
   label: string;
@@ -38,7 +38,7 @@ export const WEATHER_PRESETS: Record<WeatherPreset, AtmosphereConfig> = {
     hemiIntensity: 0.96,
     exposure: 1.06,
     waterColor: 0x1a5d85,
-    waterRoughness: 0.2,
+    waterRoughness: 0.18,
     asphaltRoughness: 0.88,
     asphaltMetalness: 0.06,
     nightFactor: 0.0,
@@ -60,7 +60,7 @@ export const WEATHER_PRESETS: Record<WeatherPreset, AtmosphereConfig> = {
     hemiIntensity: 0.82,
     exposure: 1.08,
     waterColor: 0x204d69,
-    waterRoughness: 0.14,
+    waterRoughness: 0.12,
     asphaltRoughness: 0.82,
     asphaltMetalness: 0.08,
     nightFactor: 0.26,
@@ -75,16 +75,16 @@ export const WEATHER_PRESETS: Record<WeatherPreset, AtmosphereConfig> = {
     fogHex: 0x0e1828,
     fogDensity: 0.0009,
     sunColor: 0x769fd1,
-    sunIntensity: 0.6,
+    sunIntensity: 0.62,
     sunPos: [200, 340, -180],
-    hemiSky: 0x274066,
-    hemiGround: 0x141920,
-    hemiIntensity: 0.62,
-    exposure: 1.18,
+    hemiSky: 0x2b4670,
+    hemiGround: 0x161b24,
+    hemiIntensity: 0.66,
+    exposure: 1.2,
     waterColor: 0x0c2133,
-    waterRoughness: 0.08,
-    asphaltRoughness: 0.2,
-    asphaltMetalness: 0.56,
+    waterRoughness: 0.06,
+    asphaltRoughness: 0.18,
+    asphaltMetalness: 0.6,
     nightFactor: 1.0,
     rainActive: true,
     autoHeadlights: true,
@@ -104,9 +104,9 @@ export const WEATHER_PRESETS: Record<WeatherPreset, AtmosphereConfig> = {
     hemiIntensity: 0.92,
     exposure: 1.0,
     waterColor: 0x354f5e,
-    waterRoughness: 0.28,
-    asphaltRoughness: 0.62,
-    asphaltMetalness: 0.16,
+    waterRoughness: 0.26,
+    asphaltRoughness: 0.6,
+    asphaltMetalness: 0.18,
     nightFactor: 0.2,
     rainActive: false,
     autoHeadlights: true,
@@ -114,6 +114,79 @@ export const WEATHER_PRESETS: Record<WeatherPreset, AtmosphereConfig> = {
     bridgeLedColor: 0xffd082,
   },
 };
+
+function createProceduralEnvTexture(preset: WeatherPreset): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+
+  if (preset === 'morning') {
+    grad.addColorStop(0.0, '#4a8fd4');
+    grad.addColorStop(0.45, '#a8d0f2');
+    grad.addColorStop(0.55, '#eef3f7');
+    grad.addColorStop(0.68, '#5b7285');
+    grad.addColorStop(1.0, '#313a40');
+  } else if (preset === 'golden') {
+    grad.addColorStop(0.0, '#4e5478');
+    grad.addColorStop(0.35, '#d47c54');
+    grad.addColorStop(0.5, '#ffbe6e');
+    grad.addColorStop(0.65, '#614a3b');
+    grad.addColorStop(1.0, '#2a2420');
+  } else if (preset === 'night_rain') {
+    grad.addColorStop(0.0, '#070e1c');
+    grad.addColorStop(0.4, '#152540');
+    grad.addColorStop(0.52, '#283d59');
+    grad.addColorStop(0.68, '#131922');
+    grad.addColorStop(1.0, '#090c12');
+  } else {
+    grad.addColorStop(0.0, '#939da8');
+    grad.addColorStop(0.48, '#c5cdd4');
+    grad.addColorStop(0.58, '#8a949e');
+    grad.addColorStop(1.0, '#434a50');
+  }
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Add subtle horizon specular bokeh bands (warm streetlamps & crimson brake glow in Night Rain!)
+  if (preset === 'night_rain') {
+    const spots: Array<[number, number, number, string]> = [
+      [34, 62, 16, 'rgba(255,196,105,0.55)'],
+      [88, 60, 14, 'rgba(255,75,85,0.42)'],
+      [142, 62, 18, 'rgba(255,212,135,0.5)'],
+      [198, 61, 15, 'rgba(90,195,255,0.42)'],
+      [230, 62, 12, 'rgba(255,80,90,0.36)'],
+    ];
+    for (const [x, y, r, color] of spots) {
+      const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+      g.addColorStop(0, color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (preset === 'golden' || preset === 'morning') {
+    const sx = preset === 'golden' ? 68 : 185;
+    const sy = preset === 'golden' ? 54 : 38;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, 32);
+    g.addColorStop(0, 'rgba(255,244,214,0.9)');
+    g.addColorStop(1, 'rgba(255,200,120,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 32, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  return tex;
+}
 
 export class AtmosphereManager {
   preset: WeatherPreset = 'golden';
@@ -123,6 +196,8 @@ export class AtmosphereManager {
   private readonly rainLines: THREE.LineSegments;
   private readonly rainPositions: Float32Array;
   private readonly rainCount = 720;
+  private readonly pmrem: THREE.PMREMGenerator;
+  private readonly envCache = new Map<WeatherPreset, THREE.WebGLRenderTarget>();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -130,6 +205,9 @@ export class AtmosphereManager {
   ) {
     this.fog = new THREE.FogExp2(0xdba06e, 0.00058);
     scene.fog = this.fog;
+
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.pmrem.compileEquirectangularShader();
 
     this.hemiLight = new THREE.HemisphereLight(0xffcca3, 0x4c3f34, 0.82);
     scene.add(this.hemiLight);
@@ -173,6 +251,32 @@ export class AtmosphereManager {
     scene.add(this.rainLines);
   }
 
+  private getEnvRT(preset: WeatherPreset): THREE.WebGLRenderTarget {
+    const cached = this.envCache.get(preset);
+    if (cached) return cached;
+    const eq = createProceduralEnvTexture(preset);
+    const rt = this.pmrem.fromEquirectangular(eq);
+    eq.dispose();
+    this.envCache.set(preset, rt);
+    return rt;
+  }
+
+  setGraphicsQuality(q: GraphicsQuality): void {
+    const envIntensity = q === 'high' ? 1.0 : q === 'medium' ? 0.65 : 0.25;
+    this.scene.environmentIntensity = envIntensity;
+
+    const rainCount = q === 'high' ? this.rainCount : q === 'medium' ? 400 : 180;
+    this.rainLines.geometry.setDrawRange(0, rainCount * 2);
+
+    const targetMap = q === 'high' ? 2048 : 1024;
+    this.sunLight.castShadow = q !== 'low';
+    if (q !== 'low' && this.sunLight.shadow.mapSize.x !== targetMap) {
+      this.sunLight.shadow.mapSize.set(targetMap, targetMap);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+    }
+  }
+
   apply(
     preset: WeatherPreset,
     asphaltMat: THREE.MeshStandardMaterial,
@@ -182,6 +286,7 @@ export class AtmosphereManager {
     this.preset = preset;
     const cfg = WEATHER_PRESETS[preset];
     this.scene.background = new THREE.Color(cfg.skyHex);
+    this.scene.environment = this.getEnvRT(preset).texture;
     this.fog.color.setHex(cfg.fogHex);
     this.fog.density = cfg.fogDensity;
 

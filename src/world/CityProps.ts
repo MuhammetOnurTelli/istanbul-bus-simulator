@@ -32,6 +32,8 @@ export class CityProps {
   private readonly lampGlowMat: THREE.MeshBasicMaterial;
   private readonly lampPoolGroup = new THREE.Group();
   private readonly tlVisuals = new Map<string, TrafficLightVisual>();
+  private allowGlows = true;
+  private lastNightFactor = 0;
 
   constructor(network: RoadNetwork, textures: ProceduralTextures) {
     this.lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd27a });
@@ -444,10 +446,16 @@ export class CityProps {
   }
 
   setNightFactor(nightFactor: number): void {
+    this.lastNightFactor = nightFactor;
     for (const mat of this.buildingMaterials) {
       mat.emissiveIntensity = 0.08 + nightFactor * 0.92;
     }
     this.lampGlowMat.color.setHex(nightFactor > 0.35 ? 0xffdfa0 : 0x9aa4ae);
-    this.lampPoolGroup.visible = nightFactor > 0.32;
+    this.lampPoolGroup.visible = this.allowGlows && nightFactor > 0.32;
+  }
+
+  setQuality(q: 'high' | 'medium' | 'low'): void {
+    this.allowGlows = q !== 'low';
+    this.lampPoolGroup.visible = this.allowGlows && this.lastNightFactor > 0.32;
   }
 }

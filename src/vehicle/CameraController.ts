@@ -145,18 +145,16 @@ export class CameraController {
     // Clamp Orbit camera within road+sidewalk clearance so it doesn't clip inside kerbside buildings
     if (this.mode === 'orbit' && this.network && desiredPos.y < state.position.y + 18) {
       const clr = this.network.getClearanceFromRoads(desiredPos.x, desiredPos.z, 45);
-      if (clr.distToEdge > 3.2) {
-        const pull = Math.max(0.45, 1 - (clr.distToEdge - 3.2) / 14);
+      if (clr.distToEdge > 2.4) {
+        const pull = Math.max(0.38, 1 - (clr.distToEdge - 2.4) / 11);
         desiredPos.lerp(desiredLook, 1 - pull);
       }
     }
 
-    // Clamp camera above terrain so it never clips underground on hills
-    if (this.getGroundHeight) {
-      const minGroundY = this.getGroundHeight(desiredPos.x, desiredPos.z) + 1.5;
-      if (desiredPos.y < Math.min(state.position.y + 1.2, minGroundY)) {
-        desiredPos.y = Math.max(desiredPos.y, minGroundY);
-      }
+    // Only apply gentle terrain floor clamping in Orbit mode (Chase/Roof already track road elevation!)
+    if (this.mode === 'orbit' && this.getGroundHeight) {
+      const minY = Math.min(state.position.y + 6.0, Math.max(state.position.y + 0.8, this.getGroundHeight(desiredPos.x, desiredPos.z) + 1.4));
+      if (desiredPos.y < minY) desiredPos.y = minY;
     }
 
     if (!this.initialized) {

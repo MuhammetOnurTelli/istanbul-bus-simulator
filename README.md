@@ -41,8 +41,9 @@ Focused on physical realism, authentic Istanbul transit corridors, and clean mod
 - **Turkish Stop Announcements:** geofenced next-stop (`Sıradaki durak`) and arriving-stop (`Yaklaşılan durak` / `Son durak`) cues using transit chimes + Web Speech API (`tr-TR`, with a dedicated **Stop Announcements: ON/OFF** toggle in `MENU`).
 - **Weather & Time-of-Day Presets:** **Morning Rush**, **Golden Hour**, **Night Rain** (wet puddle asphalt reflections, **volumetric additive headlight cones**, soft amber **streetlamp glow pools**, falling 3D rain streaks, **interactive cockpit windshield rain droplets with edge condensation & synchronized twin wiper clearing arcs**), and **Overcast Bosphorus Fog**.
 
-### Tactical HUD & Telemetry
-- Dispatch/start overlay over the live 3D scene, route & timetable pill, `DURACAK` / `OFF ROUTE` / live upcoming-signal chips, real-time `Canvas` minimap, cockpit-compact vehicle cluster, slide-out settings drawer (with **Restart Current Shift**), and toggleable `F3` telemetry overlay (FPS, frame/peak ms, physics step ms, draw calls, triangles, geometries/textures, active/stuck AI, pedestrians, slope & hitch angle).
+### Tactical HUD, Graphics Scaling & Telemetry
+- Minimal dark landing overlay (`Drive` CTA) with route, bus variant, fleet livery, time/weather, and **`Low / Medium / High` graphics presets** (dynamically scaling shadow resolution, PMREM environment intensity, rain particles, glow halos, and active AI traffic density `16 / 28 / 44`).
+- Clean **`Esc` Pause Overlay** (`Resume`, `Restart Shift`, `Back to Dispatch`), procedural **PMREM environment reflections** per weather preset, route & timetable pill, `DURACAK` / `OFF ROUTE` / live upcoming-signal chips, auto-framed `Canvas` minimap, fuel + air cockpit dashboard cluster, and toggleable `F3` telemetry overlay.
 
 ---
 
