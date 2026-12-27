@@ -1,6 +1,8 @@
 # İstanbul Bus Simulator (`İETT 3D`)
 
-A browser-based 3D Istanbul municipal bus driving simulator built with **Three.js (WebGL2)**, **TypeScript**, **Vite**, and procedural **Web Audio API** sound synthesis.
+**Live Demo:** https://muhammetonurtelli.github.io/istanbul-bus-simulator/
+
+A browser-based 3D Istanbul municipal bus driving simulator built with **Three.js (WebGL2)**, **TypeScript**, **Vite**, HDR **UnrealBloomPass** post-processing, and procedural **Web Audio API** sound synthesis.
 
 Focused on physical realism, authentic Istanbul transit corridors, and clean modular architecture.
 
@@ -112,8 +114,9 @@ src/
 ├── audio/
 │   └── AudioEngine.ts        # Web Audio procedural synthesizer + compressor
 ├── env/
-│   ├── AtmosphereManager.ts  # Dynamic lighting, fog, wet roads & rain particles
-│   └── WindshieldRain.ts     # Cockpit droplets, edge condensation & wiper clearing
+│   ├── AtmosphereManager.ts # Dynamic lighting, 4K shadows, PMREM, fog & rain particles
+│   ├── PostFX.ts            # EffectComposer HDR UnrealBloomPass + MSAA post-processing
+│   └── WindshieldRain.ts    # Cockpit droplets, edge condensation & wiper clearing
 └── ui/
     ├── HudController.ts      # Dispatch, minimap, boarding banner, drawer & summary
     └── DebugOverlay.ts       # F3 WebGL2 & simulation telemetry panel
